@@ -803,10 +803,9 @@ export default function SentencePractice({
   const replay = useCallback(() => {
     // 互斥：录音中不播放原声/发音
     if (pronRecording) return
-    // 播放中：按钮再点 → 停止播放（换状态后作为暂停/停止键）
+    // 播放中再按 Tab：先停旧播放，再重新从头播放（不是暂停/继续）
     if (isPlaying) {
       stopAllPlayback()
-      return
     }
     setIsPlaying(true)
     if (playVoice) {
