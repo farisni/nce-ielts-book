@@ -45,9 +45,20 @@ export default function PhoneticDictationPage() {
     if (!w || !w.audio) return;
     if (!audioRef.current) audioRef.current = new Audio();
     const a = audioRef.current;
-    if (a.src !== w.audio) a.src = w.audio; // 换 src 自动停止旧播放
-    a.currentTime = 0;
-    a.play().catch(() => {});
+    const playFromStart = () => {
+      a.currentTime = 0;
+      a.play().catch(() => {});
+    };
+    if (a.src !== w.audio) {
+      // 换 src 自动停止旧播放；等待新源元数据后再从头播，
+      // 避免旧播放位置残留导致从中间开始（播放不完整/每次起点漂移）
+      a.onloadedmetadata = null;
+      a.src = w.audio;
+      if (a.readyState >= 1) playFromStart();
+      else a.onloadedmetadata = () => { a.onloadedmetadata = null; playFromStart() };
+    } else {
+      playFromStart();
+    }
     setWaveTick((t) => t + 1);
   }, [words]);
 
