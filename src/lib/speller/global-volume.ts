@@ -47,10 +47,11 @@ export function installGlobalVolume() {
   installed = true;
   volume = read();
 
-  // 所有 new Audio() 播放前应用全局音量
+  // 所有 new Audio() 播放前应用全局音量；
+  // 代码显式设为 0（静音解锁）时尊重原值，避免解锁播放出声
   const origPlay = HTMLAudioElement.prototype.play;
   HTMLAudioElement.prototype.play = function () {
-    this.volume = getGlobalVolume();
+    if (this.volume !== 0) this.volume = getGlobalVolume();
     return origPlay.call(this);
   };
 
