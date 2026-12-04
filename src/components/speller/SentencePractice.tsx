@@ -20,6 +20,8 @@ import { shuffle, type SentenceEntry, type Course } from "@/lib/speller/courses"
 import { getProgress, updateProgress, getPronHistory, savePronScore, migratePositions } from "@/lib/speller/progress"
 import { getCourseStats, recordAttempt } from "@/lib/speller/stats"
 import { accuracyOf } from "@/lib/speller/attempt-types"
+import { accuracyTextClass } from "@/lib/speller/accuracy"
+import { cn } from "@/lib/utils"
 import PronunciationPractice, { type EvalResult, type PronunciationPracticeHandle } from "@/components/speller/PronunciationPractice"
 
 // 单词历史面板：内含 recharts。动态加载，让练习页首屏 chunk 不含图表库
@@ -1330,14 +1332,21 @@ export default function SentencePractice({
           <LogOut className="size-3.5" />
         </Button>
         </div>
-        {/* 当前词的听写正确率：首答就对 ÷ 有效出题次数（看答案的出题已剔除） */}
-        <div className="mt-1 flex items-center gap-2 pl-0.5 text-xs tabular-nums text-muted-foreground/70">
-          <span>
-            正确率 {currentAccuracy != null ? `${currentAccuracy}%` : "—"}
+        {/* 当前词的听写正确率：首答就对 ÷ 有效出题次数（看答案的出题已剔除）
+            数值放大加粗，按 80 / 50 分档配色（良好 / 一般 / 偏弱） */}
+        <div className="mt-1.5 flex items-baseline gap-2 pl-0.5">
+          <span className="text-xs text-muted-foreground">正确率</span>
+          <span
+            className={cn(
+              "text-2xl font-bold leading-none tabular-nums",
+              accuracyTextClass(currentAccuracy),
+            )}
+          >
+            {currentAccuracy != null ? `${currentAccuracy}%` : "—"}
           </span>
           {currentStat && currentStat.seen > 0 && (
-            <span className="text-muted-foreground/40">
-              · 练过 {currentStat.seen} 次
+            <span className="text-xs tabular-nums text-muted-foreground/60">
+              练过 {currentStat.seen} 次
               {currentStat.sh > 0 ? ` · 看答案 ${currentStat.sh} 次已剔除` : ""}
             </span>
           )}
@@ -1543,7 +1552,12 @@ export default function SentencePractice({
                       <span className="block text-xl font-medium text-foreground">{s.en}</span>
                       <span className="block text-lg text-muted-foreground">{s.cn}</span>
                     </span>
-                    <span className="w-10 shrink-0 self-center text-right text-xs tabular-nums text-muted-foreground/70">
+                    <span
+                      className={cn(
+                        "w-11 shrink-0 self-center text-right text-sm font-semibold tabular-nums",
+                        rowAcc != null ? accuracyTextClass(rowAcc) : "text-muted-foreground/40",
+                      )}
+                    >
                       {rowAcc != null ? `${rowAcc}%` : ""}
                     </span>
                   </button>

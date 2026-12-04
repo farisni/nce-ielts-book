@@ -6,6 +6,7 @@ import { ChevronRight } from "lucide-react";
 import { ZHENJING_UNITS } from "@/lib/speller/zhenjing";
 import { getAllCourseStats, type CourseSummary } from "@/lib/speller/stats";
 import { accuracyOf } from "@/lib/speller/attempt-types";
+import { accuracyTextClass } from "@/lib/speller/accuracy";
 import { cn } from "@/lib/utils";
 
 /**
@@ -88,7 +89,12 @@ export default function ZhenjingPage() {
                 <span aria-hidden className="text-muted-foreground/30">
                   ·
                 </span>
-                <span>正确率 {accuracy ?? "—"}%</span>
+                <span>
+                  正确率{" "}
+                  <span className={cn("font-semibold", accuracyTextClass(accuracy))}>
+                    {accuracy ?? "—"}%
+                  </span>
+                </span>
                 <span aria-hidden className="text-muted-foreground/30">
                   ·
                 </span>

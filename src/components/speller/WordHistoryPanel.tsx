@@ -18,6 +18,8 @@ import {
 } from "@/components/ui/chart"
 import { getItemHistory } from "@/lib/speller/stats"
 import { accuracyOf, type ItemAppearance, type ItemHistory } from "@/lib/speller/attempt-types"
+import { accuracyTextClass } from "@/lib/speller/accuracy"
+import { cn } from "@/lib/utils"
 
 /**
  * 单词历史面板（练习页）
@@ -158,10 +160,15 @@ export default function WordHistoryPanel({
               {/* 正确率：一个数字最直观（看过答案的出题不计入分子分母） */}
               <div className="rounded-lg border border-border/60 px-4 py-5 text-center">
                 <p className="text-xs text-muted-foreground">听写正确率</p>
-                <p className="mt-1 text-4xl font-semibold tabular-nums tracking-tight text-foreground">
+                <p
+                  className={cn(
+                    "mt-1 text-5xl font-bold leading-none tabular-nums tracking-tight",
+                    accuracyTextClass(accuracy),
+                  )}
+                >
                   {accuracy ?? "—"}
                   {accuracy !== null && (
-                    <span className="ml-0.5 text-xl font-normal text-muted-foreground">%</span>
+                    <span className="ml-1 text-2xl font-semibold">%</span>
                   )}
                 </p>
                 <p className="mt-1.5 text-xs text-muted-foreground/70">
