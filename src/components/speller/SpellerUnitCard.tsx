@@ -2,10 +2,8 @@
 
 import Link from "next/link"
 import { ChevronRight } from "lucide-react"
-import { accuracyOf } from "@/lib/speller/attempt-types"
-import { accuracyTextClass, validAppearances } from "@/lib/speller/accuracy"
 import type { CourseSummary } from "@/lib/speller/stats"
-import { cn } from "@/lib/utils"
+import StatLine from "@/components/speller/StatLine"
 
 /**
  * 词汇课程卡片（真经 / 807 / 王听力共用）
@@ -40,19 +38,6 @@ export default function SpellerUnitCard({
   stat,
   loaded,
 }: SpellerUnitCardProps) {
-  const practiced = loaded ? (stat?.items ?? 0) : null
-  const accuracy = stat
-    ? accuracyOf({
-        correct_first: stat.firstCorrect,
-        seen: stat.seen,
-        seen_hinted: stat.seenHinted,
-      })
-    : null
-  const valid = stat
-    ? validAppearances({ seen: stat.seen, seen_hinted: stat.seenHinted })
-    : 0
-  const due = stat?.due ?? 0
-
   return (
     <Link
       href={href}
@@ -73,26 +58,12 @@ export default function SpellerUnitCard({
       </div>
 
       {/* 听写摘要：mt-auto 让同一行卡片底边对齐 */}
-      <div className="mt-auto flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-border/60 pt-2.5 text-xs tabular-nums text-muted-foreground/70">
-        <span>
-          已练 {practiced ?? "—"}/{total}
-        </span>
-        <span aria-hidden className="text-muted-foreground/30">
-          ·
-        </span>
-        <span>
-          正确率{" "}
-          <span className={cn("font-semibold", accuracyTextClass(accuracy, valid))}>
-            {accuracy ?? "—"}%
-          </span>
-        </span>
-        <span aria-hidden className="text-muted-foreground/30">
-          ·
-        </span>
-        <span className={cn(due > 0 && "font-medium text-amber-600 dark:text-amber-400")}>
-          待复习 {loaded ? due : "—"}
-        </span>
-      </div>
+      <StatLine
+        stat={stat}
+        loaded={loaded}
+        total={total}
+        className="mt-auto border-t border-border/60 pt-2.5"
+      />
     </Link>
   )
 }

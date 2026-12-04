@@ -5,6 +5,8 @@ import Link from "next/link";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { WHALE_CHAPTERS } from "@/lib/speller/whale-king";
 import { getAllProgress } from "@/lib/speller/progress";
+import { getAllCourseStats, summarizeCourses, type CourseSummary } from "@/lib/speller/stats";
+import StatLine from "@/components/speller/StatLine";
 
 /**
  * Speller · 雅思王听力单词听写
@@ -17,6 +19,8 @@ export default function WhaleListeningPage() {
   const [openChapter, setOpenChapter] = useState<string | null>(null);
   // 各 Test 的上次听写位置：{ `${chapterSlug}/${testSlug}`: 单词序号（从 1 起） }
   const [lastPos, setLastPos] = useState<Record<string, number>>({});
+  // 各 Test 的听写统计（正确率 / 待复习），course id = whale-${chapter}-${test}
+  const [stats, setStats] = useState<Record<string, CourseSummary> | null>(null);
   const totalWords = WHALE_CHAPTERS.reduce(
     (sum, ch) => sum + ch.tests.reduce((s, t) => s + t.words.length, 0),
     0,
@@ -46,6 +50,11 @@ export default function WhaleListeningPage() {
         setLastPos(pos);
       })
       .catch(() => {});
+
+    // 一次拉全部课程统计，Test 行与 Chapter 汇总都用它
+    getAllCourseStats()
+      .then((map) => setStats(map))
+      .catch(() => setStats({}));
   }, []);
 
   const toggleChapter = (slug: string, isOpen: boolean) => {
@@ -94,6 +103,12 @@ export default function WhaleListeningPage() {
                     <p className="mt-0.5 text-sm text-muted-foreground/70">
                       {ch.tests.length} 个 Test · 共 {chapterWords} 词
                     </p>
+                    <StatLine
+                      stat={summarizeCourses(stats ?? {}, `whale-${ch.slug}-`)}
+                      loaded={stats !== null}
+                      total={chapterWords}
+                      className="mt-1"
+                    />
                   </div>
                 </div>
                 <ChevronDown
@@ -123,6 +138,12 @@ export default function WhaleListeningPage() {
                                   </span>
                                 )}
                               </p>
+                              <StatLine
+                                stat={stats?.[`whale-${ch.slug}-${t.slug}`]}
+                                loaded={stats !== null}
+                                total={t.words.length}
+                                className="mt-1"
+                              />
                             </div>
                             <ChevronRight className="size-5 shrink-0 text-muted-foreground/40 transition-transform group-hover:translate-x-1" />
                           </Link>

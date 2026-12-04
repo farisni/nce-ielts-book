@@ -221,3 +221,37 @@ export async function getItemHistory(
     return null
   }
 }
+
+/** 把某个 course_id 前缀下的所有课程统计合并成一条（王听力/807/真经的家族汇总） */
+export function summarizeCourses(
+  stats: Record<string, CourseSummary>,
+  prefix: string,
+): CourseSummary | undefined {
+  const total: CourseSummary = {
+    course_id: prefix,
+    items: 0,
+    seen: 0,
+    firstCorrect: 0,
+    wrong: 0,
+    hints: 0,
+    seenHinted: 0,
+    skipped: 0,
+    lastAt: null,
+    due: 0,
+  }
+  let found = false
+  for (const [id, st] of Object.entries(stats)) {
+    if (!id.startsWith(prefix)) continue
+    found = true
+    total.items += st.items
+    total.seen += st.seen
+    total.firstCorrect += st.firstCorrect
+    total.wrong += st.wrong
+    total.hints += st.hints
+    total.seenHinted += st.seenHinted
+    total.skipped += st.skipped
+    total.due += st.due
+    if (st.lastAt && (!total.lastAt || st.lastAt > total.lastAt)) total.lastAt = st.lastAt
+  }
+  return found ? total : undefined
+}
