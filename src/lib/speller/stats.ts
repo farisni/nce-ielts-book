@@ -143,3 +143,30 @@ export async function getCourseStats(courseId: string, days = 30): Promise<Cours
     return null
   }
 }
+
+/** 单课程汇总行（Unit 卡片摘要用） */
+export interface CourseSummary {
+  course_id: string
+  items: number
+  seen: number
+  firstCorrect: number
+  wrong: number
+  hints: number
+  lastAt: number | null
+  due: number
+}
+
+/** 读取全部课程汇总（一次请求拿所有 Unit 的角标数据） */
+export async function getAllCourseStats(): Promise<Record<string, CourseSummary>> {
+  flushAttempts()
+  try {
+    const res = await fetch("/api/speller/stats?all=1", { cache: "no-store" })
+    if (!res.ok) return {}
+    const data = (await res.json()) as { courses?: CourseSummary[] }
+    const map: Record<string, CourseSummary> = {}
+    for (const row of data.courses ?? []) map[row.course_id] = row
+    return map
+  } catch {
+    return {}
+  }
+}

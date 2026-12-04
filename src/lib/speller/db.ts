@@ -470,7 +470,7 @@ export function getDueItems(courseId: string, now = Date.now()): ItemStatRow[] {
 }
 
 /** 全部课程的统计汇总（Unit 卡片角标用） */
-export function getAllCourseStats(): (CourseStatsTotals & { course_id: string })[] {
+export function getAllCourseStats(now = Date.now()): (CourseStatsTotals & { course_id: string; due: number })[] {
   const db = getDb()
   return db
     .prepare(`
@@ -481,9 +481,10 @@ export function getAllCourseStats(): (CourseStatsTotals & { course_id: string })
              COALESCE(SUM(wrong_total), 0) AS wrong,
              COALESCE(SUM(hint_total), 0) AS hints,
              MAX(last_at) AS lastAt,
-             0 AS attempts
+             0 AS attempts,
+             COALESCE(SUM(CASE WHEN next_due_at IS NOT NULL AND next_due_at <= ? THEN 1 ELSE 0 END), 0) AS due
       FROM speller_item_stat
       GROUP BY course_id
     `)
-    .all() as unknown as (CourseStatsTotals & { course_id: string })[]
+    .all(now) as unknown as (CourseStatsTotals & { course_id: string; due: number })[]
 }
