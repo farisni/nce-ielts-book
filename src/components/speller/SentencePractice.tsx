@@ -1334,7 +1334,7 @@ export default function SentencePractice({
         </div>
         {/* 当前词的听写正确率：首答就对 ÷ 有效出题次数（看答案的出题已剔除）
             数值放大加粗，按 80 / 50 分档配色（良好 / 一般 / 偏弱） */}
-        <div className="mt-1.5 flex items-baseline gap-2 pl-0.5">
+        <div className="mt-3.5 flex items-baseline gap-2 pl-0.5">
           <span className="text-xs text-muted-foreground">正确率</span>
           <span
             className={cn(
