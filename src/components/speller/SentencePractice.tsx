@@ -1807,7 +1807,7 @@ export default function SentencePractice({
                           syllMap && syllMap[i] !== undefined ? syllMap[i] : null
                         const letterColor = syllIdx !== null
                           ? syllIdx % 2 === 1
-                            ? "text-red-500"
+                            ? "text-violet-500"
                             : "text-foreground"
                           : pronWrong
                             ? "text-rose-500"
@@ -1871,20 +1871,23 @@ export default function SentencePractice({
                           }
                           return false
                         })()
-                        // 音标课程（有 phoneticFocus）：输入过程中保持紫色，
-                        // 答对撒花后（fullyCorrect，不依赖音节数据）/显示答案时只突出练习音素字母
-                        // （红色）、其余黑色，不做音节红黑着色；
-                        // 其他课程：答对撒花后音节红黑相间，显示答案时灰/深灰交替
+                        // 颜色只承担一种含义：紫=正在输入/强调，绿=通过，红=错误（错字母在 tanother 分支）
+                        // - 打字中：已输入的字母统一紫色，不做音节着色（音节此刻没信息量，还会和错字红撞色）
+                        // - 显示答案：整词灰色，表示"这不是你打的"
+                        // - 答对后：才做音节着色，用紫/黑交替（原红/黑，红色留给错误）
+                        // - 音标课程：练习音素用「虚线下划线」标出，不占用红色
                         const letterColor = sentence.phoneticFocus
                           ? fullyCorrect || revealed
                             ? focusHit
-                              ? "text-rose-500"
+                              ? "text-foreground underline decoration-dotted decoration-2 underline-offset-4"
                               : "text-foreground"
                             : "text-violet-500"
-                          : syllIdx !== null
-                            ? syllIdx % 2 === 1
-                              ? "text-red-500"
-                              : "text-foreground"
+                          : fullyCorrect
+                            ? syllIdx !== null
+                              ? syllIdx % 2 === 1
+                                ? "text-violet-500"
+                                : "text-foreground"
+                              : "text-violet-500"
                             : revealed
                               ? "text-muted-foreground"
                               : "text-violet-500"
@@ -1940,7 +1943,7 @@ export default function SentencePractice({
                           group.chars[0]?.wordWrong && submitted
                             ? "bg-rose-500"
                             : passed
-                              ? "bg-emerald-500"
+                              ? "bg-emerald-500/70"
                               : group.chars[0]?.active
                                 ? "bg-violet-500"
                                 : "bg-neutral-400"
