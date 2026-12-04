@@ -857,13 +857,6 @@ export default function SentencePractice({
     [course, sessionSrcIdx, index, onJumpToSentence, beginItem, finalizeItem],
   )
 
-  // 提交通过后稍作停留（撒花动画），自动进入下一句
-  useEffect(() => {
-    if (!passed || phase !== "playing") return
-    const t = window.setTimeout(() => gotoNext(), 1400)
-    return () => window.clearTimeout(t)
-  }, [passed, phase, gotoNext])
-
   // ── 动作 ──
   // 换题即重置本轮该题的计数（gotoNext/gotoPrev/startGame 都走 index 变化）
   useEffect(() => {
@@ -1095,9 +1088,9 @@ export default function SentencePractice({
       // 历史面板打开时暂停听写快捷键：避免在面板上打字却写进背后的输入框
       // （Esc 关闭由 Sheet 自己处理）
       if (showHistory) return
-      // 本句已通过：停留撒花，仅响应 Enter 进入下一句
+      // 本句已通过：停留撒花，由用户自己决定何时进入下一句（Enter / →）
       if (passed) {
-        if (e.key === "Enter") {
+        if (e.key === "Enter" || e.key === "ArrowRight") {
           e.preventDefault()
           gotoNext()
         }
@@ -1981,6 +1974,9 @@ export default function SentencePractice({
           {passed ? (
             <span className="flex items-center gap-2 font-medium text-emerald-500">
               <CheckCircle2 className="size-5" /> 完美！
+              <span className="ml-2 text-sm font-normal text-muted-foreground">
+                按 <Kbd>Enter</Kbd> 进入下一题
+              </span>
             </span>
           ) : (
             // 默认（未提交、未显示答案、无错误）：不显示提示文字，仅保留高度
