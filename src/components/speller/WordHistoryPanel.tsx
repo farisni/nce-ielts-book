@@ -141,7 +141,7 @@ export default function WordHistoryPanel({
           {/* 左边单词信息，右边正确率大数字：两栏垂直居中；pr 让出关闭按钮的位置 */}
           <div className="flex items-center justify-between gap-4 pr-7">
             <div className="min-w-0">
-              <SheetTitle className="truncate text-2xl font-medium tracking-tight">
+              <SheetTitle className="text-3xl font-semibold leading-tight tracking-tight break-words text-violet-500">
                 {item}
               </SheetTitle>
               <SheetDescription className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-muted-foreground">
@@ -152,7 +152,8 @@ export default function WordHistoryPanel({
               </SheetDescription>
             </div>
             {stat && (
-              <div className="flex shrink-0 items-center gap-2.5">
+              <div className="flex shrink-0 flex-col items-start gap-1">
+                <span className="text-xs text-muted-foreground">正确率</span>
                 <span
                   className={cn(
                     "text-5xl font-bold leading-none tabular-nums tracking-tight",
@@ -162,7 +163,6 @@ export default function WordHistoryPanel({
                   {accuracy ?? "—"}
                   {accuracy !== null && <span className="ml-1 text-2xl font-semibold">%</span>}
                 </span>
-                <span className="text-xs text-muted-foreground">正确率</span>
               </div>
             )}
           </div>
