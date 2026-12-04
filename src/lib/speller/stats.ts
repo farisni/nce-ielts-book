@@ -1,0 +1,145 @@
+"use client"
+
+import type { AttemptInput } from "./attempt-types"
+
+/**
+ * 听写埋点上报（客户端）
+ *
+ * 设计目标：**绝不影响打字手感**
+ * - 只入内存队列，不同步做任何 I/O
+ * - 攒批 + 延时合并，练习中几乎不产生请求
+ * - fire-and-forget：失败只记 debug 日志，不重试堆积、不弹提示
+ * - 页面隐藏/关闭时用 sendBeacon 兜底，保证这一轮数据不丢
+ */
+
+const ENDPOINT = "/api/speller/attempt"
+/** 攒够这么多条立即发送（正常练习远到不了） */
+const MAX_BATCH = 50
+/** 合并窗口：连续答题时合并成一次请求 */
+const FLUSH_DELAY = 800
+/** 发送失败后最多回填多少条，避免离线时队列无限增长 */
+const MAX_RETRY = 300
+
+/** 待上报队列（模块级，跨组件挂载不丢） */
+let queue: AttemptInput[] = []
+let timer: ReturnType<typeof setTimeout> | null = null
+let listening = false
+let flushing = false
+
+function send(batch: AttemptInput[], useBeacon: boolean) {
+  const body = JSON.stringify({ attempts: batch })
+
+  // 页面即将隐藏/关闭：fetch 可能被中断，用 beacon（同源，无需预检）
+  if (useBeacon && typeof navigator !== "undefined" && typeof navigator.sendBeacon === "function") {
+    try {
+      if (navigator.sendBeacon(ENDPOINT, new Blob([body], { type: "application/json" }))) return
+    } catch {
+      // 落到 fetch 兜底
+    }
+  }
+
+  void fetch(ENDPOINT, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body,
+    keepalive: true,
+    cache: "no-store",
+  })
+    .then((res) => {
+      if (res.ok) return
+      throw new Error(`HTTP ${res.status}`)
+    })
+    .catch(() => {
+      // 失败静默：回填一部分，下次一起再试；仍不打扰用户
+      if (queue.length < MAX_RETRY) queue = [...batch, ...queue].slice(0, MAX_RETRY)
+      console.debug("[speller] attempt flush failed", batch.length)
+    })
+    .finally(() => {
+      flushing = false
+    })
+}
+
+/** 立即发送队列（页面隐藏、组件卸载时调用） */
+export function flushAttempts(useBeacon = false) {
+  if (timer !== null) {
+    clearTimeout(timer)
+    timer = null
+  }
+  if (flushing || queue.length === 0) return
+  const batch = queue
+  queue = []
+  flushing = true
+  send(batch, useBeacon)
+}
+
+function schedule() {
+  if (timer !== null) return
+  timer = setTimeout(() => {
+    timer = null
+    flushAttempts()
+  }, FLUSH_DELAY)
+}
+
+function listen() {
+  if (listening || typeof window === "undefined") return
+  listening = true
+  // 手机锁屏/切后台、关闭标签页：把这一轮最后几条送出去
+  window.addEventListener("pagehide", () => flushAttempts(true))
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flushAttempts(true)
+  })
+}
+
+/**
+ * 记录一次答题。同步开销只有一个数组 push，不触发渲染。
+ */
+export function recordAttempt(attempt: AttemptInput) {
+  if (typeof window === "undefined") return
+  listen()
+  queue.push(attempt)
+  if (queue.length >= MAX_BATCH) {
+    flushAttempts()
+    return
+  }
+  schedule()
+}
+
+// ── 读取（二期统计页用）──
+
+export interface CourseStatsResponse {
+  course: string
+  totals: {
+    items: number
+    seen: number
+    firstCorrect: number
+    wrong: number
+    hints: number
+    attempts: number
+    lastAt: number | null
+  }
+  byDay: {
+    day: string
+    attempts: number
+    firstTry: number
+    firstCorrect: number
+    wrong: number
+    hints: number
+  }[]
+  items: unknown[]
+  due: string[]
+}
+
+/** 读取某课程统计（先 flush，避免刚答的题不在结果里） */
+export async function getCourseStats(courseId: string, days = 30): Promise<CourseStatsResponse | null> {
+  flushAttempts()
+  try {
+    const res = await fetch(
+      `/api/speller/stats?course=${encodeURIComponent(courseId)}&days=${days}`,
+      { cache: "no-store" },
+    )
+    if (!res.ok) return null
+    return (await res.json()) as CourseStatsResponse
+  } catch {
+    return null
+  }
+}

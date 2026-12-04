@@ -17,6 +17,7 @@ import confetti from "canvas-confetti"
 import WaveSurfer from "wavesurfer.js"
 import { shuffle, type SentenceEntry, type Course } from "@/lib/speller/courses"
 import { getProgress, updateProgress, getPronHistory, savePronScore, migratePositions } from "@/lib/speller/progress"
+import { recordAttempt } from "@/lib/speller/stats"
 import PronunciationPractice, { type EvalResult, type PronunciationPracticeHandle } from "@/components/speller/PronunciationPractice"
 
 type Phase = "idle" | "playing" | "done"
@@ -541,6 +542,27 @@ export default function SentencePractice({
   /** restoreKey 课程的起始位置（数据库读取完成前为 null，读取后为数字） */
   const [restoredPos, setRestoredPos] = useState<number | null>(null)
 
+  // ── 听写埋点（一期数据采集）──
+  // 全部走 ref：埋点不能触发重渲染，否则打字会抖
+  /** 本轮练习 id（startGame 生成），用于还原整轮表现 */
+  const roundIdRef = useRef("")
+  /** 当前题已提交次数（换词归零） */
+  const attemptNoRef = useRef(0)
+  /** 当前题是否按过「显示答案」 */
+  const hintedRef = useRef(false)
+  /** 当前题开始时间（算耗时） */
+  const itemStartRef = useRef(0)
+  /** 当前题上次提交时间（防同一次 Enter 事件重复记录，同时允许改错后再提交） */
+  const lastSubmitAtRef = useRef(0)
+
+  /** 开始新一题：重置埋点计数（纯 ref 操作，无渲染） */
+  const beginItem = useCallback(() => {
+    attemptNoRef.current = 0
+    hintedRef.current = false
+    itemStartRef.current = Date.now()
+    lastSubmitAtRef.current = 0
+  }, [])
+
   // 加载课程进度（数据库已通过数 + 上次听写位置）
   useEffect(() => {
     if (!course) return
@@ -714,10 +736,12 @@ export default function SentencePractice({
       setSubmitted(false)
       setRevealed(false)
       setPassed(false)
+      // 换题埋点归零（同索引替换时 index 不变，effect 不会触发，所以这里显式重置）
+      beginItem()
       // 外部联动（视频页：SRT 定位该句原声）
       onJumpToSentence?.(courseIndex)
     },
-    [course, sessionSrcIdx, index, onJumpToSentence],
+    [course, sessionSrcIdx, index, onJumpToSentence, beginItem],
   )
 
   // 提交通过后稍作停留（撒花动画），自动进入下一句
@@ -733,6 +757,35 @@ export default function SentencePractice({
   useEffect(() => {
     courseRef.current = course
   }, [course])
+
+  /** 上报一次答题：异步、静默，同步开销只有一个 push */
+  const logAttempt = useCallback(
+    (
+      entry: SentenceEntry | undefined,
+      payload: { attemptNo: number; correct: boolean; hinted: boolean; source?: "submit" | "mastered" | "newword" },
+    ) => {
+      const c = courseRef.current
+      if (!c || !entry) return
+      recordAttempt({
+        roundId: roundIdRef.current || "unknown",
+        courseId: c.id,
+        itemKey: entry.en.trim(),
+        itemLabel: entry.cn,
+        attemptNo: payload.attemptNo,
+        correct: payload.correct,
+        hinted: payload.hinted,
+        elapsedMs: itemStartRef.current ? Date.now() - itemStartRef.current : null,
+        source: payload.source ?? "submit",
+      })
+    },
+    [],
+  )
+
+  // 换题即重置本轮该题的计数（gotoNext/gotoPrev/startGame 都走 index 变化）
+  useEffect(() => {
+    beginItem()
+  }, [index, beginItem])
+
   const startGame = useCallback((restart = false) => {
     const c = courseRef.current
     const pool = c?.sentences ?? []
@@ -765,8 +818,14 @@ export default function SentencePractice({
     setHintCount(0)
     setElapsed(0)
     setStartAt(Date.now())
+    // 新的一轮：生成 round id + 重置当前题埋点（纯 ref，不触发渲染）
+    roundIdRef.current =
+      typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+        ? crypto.randomUUID()
+        : `r-${Date.now()}`
+    beginItem()
     setPhase("playing")
-  }, [restoreKey, restoredPos])
+  }, [restoreKey, restoredPos, beginItem])
 
   // 记住当前位置：切句/跳转时写入数据库，下次进入从该位置继续。
   // deps 只用 course.id：course 对象每次 render 都是新引用，若进 deps 会随计时器
@@ -831,6 +890,8 @@ export default function SentencePractice({
     setSubmitted(false)
     setRevealed(false)
     setPassed(false)
+    // 同一题重新听写：本次作答轮次从 0 开始（埋点计数归零）
+    beginItem()
     // 重置录音标记 + 清除当前句评分，让输入区立即回到空白听写状态（评分角标/着色消失）
     setHasRecorded(false)
     setPronHistory((prev) => {
@@ -842,11 +903,20 @@ export default function SentencePractice({
     setDictationTick((t) => t + 1)
     if (playVoice) playVoice()
     else if (sentence) speak(sentence.en)
-  }, [target, sentence, playVoice, speak])
+  }, [target, sentence, playVoice, speak, beginItem])
 
   const submit = useCallback(() => {
     if (!sentence || submitted || revealed) return
+    // 防重：同一次 Enter 事件可能被处理两次（状态更新是异步的），150ms 内的第二次忽略；
+    // 改错后重新提交是正常操作，所以不能永久锁定
+    const now = Date.now()
+    if (now - lastSubmitAtRef.current < 150) return
+    lastSubmitAtRef.current = now
     const correct = words.every((w, i) => (wordInputs[i] ?? "").toLowerCase() === w.toLowerCase())
+    // 埋点：本次提交（纯 ref 计数 + 入队，不触发渲染）
+    const attemptNo = attemptNoRef.current + 1
+    attemptNoRef.current = attemptNo
+    logAttempt(sentence, { attemptNo, correct, hinted: hintedRef.current })
     if (correct) {
       setSubmitted(true)
       setPassed(true)
@@ -865,7 +935,7 @@ export default function SentencePractice({
       const firstErr = words.findIndex((w, i) => (wordInputs[i] ?? "").toLowerCase() !== w.toLowerCase())
       if (firstErr >= 0) setActiveIdx(firstErr)
     }
-  }, [sentence, submitted, revealed, words, wordInputs, savePatch, confettiOrigin])
+  }, [sentence, submitted, revealed, words, wordInputs, savePatch, confettiOrigin, logAttempt])
 
   const showAnswer = useCallback(() => {
     if (!sentence || passed) return
@@ -880,25 +950,40 @@ export default function SentencePractice({
       setRevealed(true)
       setWordInputs(words.map((w) => w))
       setHintCount((h) => h + 1)
+      // 埋点：本题看过答案，之后即使拼对也不计入首答正确率
+      hintedRef.current = true
     }
   }, [sentence, passed, revealed, words, wordInputs])
 
   const markMastered = useCallback(() => {
     if (!sentence || passed) return
+    // 埋点：⌘M 自评只留事件记录，不进正确率（source 区分）
+    logAttempt(sentence, {
+      attemptNo: attemptNoRef.current + 1,
+      correct: false,
+      hinted: true,
+      source: "mastered",
+    })
     setMasteredCount((c) => c + 1)
     setPassed(true)
     savePatch({ mastered: 1 })
     gotoNext()
-  }, [sentence, passed, gotoNext, savePatch])
+  }, [sentence, passed, gotoNext, savePatch, logAttempt])
 
   const markNewWord = useCallback(() => {
     if (!sentence || passed) return
+    // 埋点：⌘N 生词标记，同样不计入正确率
+    logAttempt(sentence, {
+      attemptNo: attemptNoRef.current + 1,
+      correct: false,
+      hinted: true,
+      source: "newword",
+    })
     setNewWords((c) => c + 1)
     setPassed(true)
     savePatch({ newWords: 1 })
     gotoNext()
-  }, [sentence, passed, gotoNext, savePatch])
-
+  }, [sentence, passed, gotoNext, savePatch, logAttempt])
 
   // ── 键盘监听 ──
   useEffect(() => {

@@ -1,6 +1,7 @@
 import { DatabaseSync } from "node:sqlite"
 import path from "node:path"
 import fs from "node:fs"
+import type { AttemptInput } from "./attempt-types"
 
 /**
  * 拼写进度 SQLite 数据库
@@ -59,6 +60,45 @@ export function getDb(): DatabaseSync {
       updated_at INTEGER NOT NULL,
       PRIMARY KEY (course_id, sentence)
     )
+  `)
+  // 听写埋点：事件表（每次提交一行，唯一真相来源）+ 词级聚合表（复习队列直接读）
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS speller_attempt (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      round_id TEXT NOT NULL,
+      course_id TEXT NOT NULL,
+      item_key TEXT NOT NULL,
+      item_label TEXT,
+      attempt_no INTEGER NOT NULL,
+      correct INTEGER NOT NULL,
+      hinted INTEGER NOT NULL,
+      elapsed_ms INTEGER,
+      source TEXT NOT NULL,
+      created_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_attempt_course_time
+      ON speller_attempt(course_id, created_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_attempt_item
+      ON speller_attempt(course_id, item_key);
+    CREATE INDEX IF NOT EXISTS idx_attempt_round
+      ON speller_attempt(round_id);
+
+    CREATE TABLE IF NOT EXISTS speller_item_stat (
+      course_id TEXT NOT NULL,
+      item_key TEXT NOT NULL,
+      item_label TEXT,
+      seen INTEGER NOT NULL DEFAULT 0,
+      correct_first INTEGER NOT NULL DEFAULT 0,
+      wrong_total INTEGER NOT NULL DEFAULT 0,
+      hint_total INTEGER NOT NULL DEFAULT 0,
+      streak INTEGER NOT NULL DEFAULT 0,
+      last_result TEXT,
+      last_at INTEGER,
+      next_due_at INTEGER,
+      PRIMARY KEY (course_id, item_key)
+    );
+    CREATE INDEX IF NOT EXISTS idx_item_due
+      ON speller_item_stat(course_id, next_due_at);
   `)
   _db = db
   return db
@@ -220,4 +260,230 @@ export function getAllSpanishPronHistory(): Record<string, unknown[]> {
     }
   }
   return map
+}
+
+// ── 听写埋点：事件写入 + 统计查询 ──
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+/** 复习间隔策略：错/看答案次日再来；首答对 3 天后；连续 2 次首答对出队列 */
+export const REVIEW_INTERVALS = {
+  /** 错一次 / 看过答案 → 次日复习 */
+  retry: 1 * DAY_MS,
+  /** 首答对 → 3 天后复习 */
+  right: 3 * DAY_MS,
+  /** 连续首答对达到该次数即视为掌握，移出复习队列 */
+  masteredStreak: 2,
+} as const
+
+/** 写入一批答题记录（单事务）。返回实际写入的事件条数 */
+export function recordAttempts(rows: AttemptInput[]): number {
+  if (rows.length === 0) return 0
+  const db = getDb()
+  const insertAttempt = db.prepare(`
+    INSERT INTO speller_attempt
+      (round_id, course_id, item_key, item_label, attempt_no, correct, hinted, elapsed_ms, source, created_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  `)
+  const selectStat = db.prepare(`
+    SELECT seen, correct_first, wrong_total, hint_total, streak
+    FROM speller_item_stat WHERE course_id = ? AND item_key = ?
+  `)
+  const upsertStat = db.prepare(`
+    INSERT INTO speller_item_stat
+      (course_id, item_key, item_label, seen, correct_first, wrong_total, hint_total,
+       streak, last_result, last_at, next_due_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(course_id, item_key) DO UPDATE SET
+      item_label    = COALESCE(excluded.item_label, speller_item_stat.item_label),
+      seen          = excluded.seen,
+      correct_first = excluded.correct_first,
+      wrong_total   = excluded.wrong_total,
+      hint_total    = excluded.hint_total,
+      streak        = excluded.streak,
+      last_result   = excluded.last_result,
+      last_at       = excluded.last_at,
+      next_due_at   = excluded.next_due_at
+  `)
+
+  let saved = 0
+  db.exec("BEGIN IMMEDIATE")
+  try {
+    for (const row of rows) {
+      const now = Date.now()
+      insertAttempt.run(
+        row.roundId,
+        row.courseId,
+        row.itemKey,
+        row.itemLabel ?? null,
+        Math.max(1, Math.floor(row.attemptNo)),
+        row.correct ? 1 : 0,
+        row.hinted ? 1 : 0,
+        typeof row.elapsedMs === "number" && Number.isFinite(row.elapsedMs)
+          ? Math.max(0, Math.floor(row.elapsedMs))
+          : null,
+        row.source,
+        now,
+      )
+      saved += 1
+
+      // 只有正常提交参与正确率；⌘M/⌘N 自评只留在事件表里供回看
+      if (row.source !== "submit") continue
+
+      const prev = selectStat.get(row.courseId, row.itemKey) as
+        | { seen: number; correct_first: number; wrong_total: number; hint_total: number; streak: number }
+        | undefined
+      // 首答：本轮第一次提交就拼对，且没看过答案
+      const firstTry = row.attemptNo === 1
+      const firstCorrect = firstTry && row.correct && !row.hinted
+      const streak = firstCorrect ? (prev?.streak ?? 0) + 1 : 0
+      // 复习间隔：掌握（连续首答对）出队；首答对 3 天后复查；错/看答案/纠正后才对 → 次日再来
+      const nextDueAt =
+        streak >= REVIEW_INTERVALS.masteredStreak
+          ? null
+          : firstCorrect
+            ? now + REVIEW_INTERVALS.right
+            : now + REVIEW_INTERVALS.retry
+
+      upsertStat.run(
+        row.courseId,
+        row.itemKey,
+        row.itemLabel ?? null,
+        (prev?.seen ?? 0) + 1,
+        (prev?.correct_first ?? 0) + (firstCorrect ? 1 : 0),
+        (prev?.wrong_total ?? 0) + (row.correct ? 0 : 1),
+        (prev?.hint_total ?? 0) + (row.hinted ? 1 : 0),
+        streak,
+        row.hinted ? "hinted" : row.correct ? "right" : "wrong",
+        now,
+        nextDueAt,
+      )
+    }
+    db.exec("COMMIT")
+  } catch (error) {
+    db.exec("ROLLBACK")
+    throw error
+  }
+  return saved
+}
+
+export interface ItemStatRow {
+  course_id: string
+  item_key: string
+  item_label: string | null
+  seen: number
+  correct_first: number
+  wrong_total: number
+  hint_total: number
+  streak: number
+  last_result: string | null
+  last_at: number | null
+  next_due_at: number | null
+}
+
+export interface CourseStatsTotals {
+  /** 练过的词数 */
+  items: number
+  /** 出题次数（同一词多轮累计） */
+  seen: number
+  /** 首答就对次数 */
+  firstCorrect: number
+  /** 拼错提交次数 */
+  wrong: number
+  /** 提交前看答案次数 */
+  hints: number
+  /** 提交总数 */
+  attempts: number
+  lastAt: number | null
+}
+
+/** 课程统计汇总 */
+export function getCourseTotals(courseId: string): CourseStatsTotals {
+  const db = getDb()
+  const row = db
+    .prepare(`
+      SELECT COUNT(*) AS items,
+             COALESCE(SUM(seen), 0) AS seen,
+             COALESCE(SUM(correct_first), 0) AS firstCorrect,
+             COALESCE(SUM(wrong_total), 0) AS wrong,
+             COALESCE(SUM(hint_total), 0) AS hints,
+             MAX(last_at) AS lastAt
+      FROM speller_item_stat WHERE course_id = ?
+    `)
+    .get(courseId) as unknown as Omit<CourseStatsTotals, "attempts">
+  const attempts = db
+    .prepare("SELECT COUNT(*) AS n FROM speller_attempt WHERE course_id = ? AND source = 'submit'")
+    .get(courseId) as unknown as { n: number }
+  return { ...row, attempts: attempts?.n ?? 0 }
+}
+
+/** 按天聚合（用于趋势图）：默认最近 30 天，按本地时区切日 */
+export function getDailyStats(courseId: string, days = 30) {
+  const db = getDb()
+  const since = Date.now() - days * DAY_MS
+  return db
+    .prepare(`
+      SELECT date(created_at / 1000, 'unixepoch', 'localtime') AS day,
+             COUNT(*) AS attempts,
+             SUM(CASE WHEN attempt_no = 1 THEN 1 ELSE 0 END) AS firstTry,
+             SUM(CASE WHEN attempt_no = 1 AND correct = 1 AND hinted = 0 THEN 1 ELSE 0 END) AS firstCorrect,
+             SUM(CASE WHEN correct = 0 THEN 1 ELSE 0 END) AS wrong,
+             SUM(hinted) AS hints
+      FROM speller_attempt
+      WHERE course_id = ? AND source = 'submit' AND created_at >= ?
+      GROUP BY day
+      ORDER BY day
+    `)
+    .all(courseId, since) as unknown as {
+    day: string
+    attempts: number
+    firstTry: number
+    firstCorrect: number
+    wrong: number
+    hints: number
+  }[]
+}
+
+/** 词级统计（最常错的排前面），供二期错词表 / 复习队列用 */
+export function getItemStats(courseId: string, limit = 200): ItemStatRow[] {
+  const db = getDb()
+  return db
+    .prepare(`
+      SELECT * FROM speller_item_stat
+      WHERE course_id = ?
+      ORDER BY wrong_total DESC, hint_total DESC, last_at DESC
+      LIMIT ?
+    `)
+    .all(courseId, Math.max(1, Math.floor(limit))) as unknown as ItemStatRow[]
+}
+
+/** 到期复习的词（next_due_at 已到且尚未掌握） */
+export function getDueItems(courseId: string, now = Date.now()): ItemStatRow[] {
+  const db = getDb()
+  return db
+    .prepare(`
+      SELECT * FROM speller_item_stat
+      WHERE course_id = ? AND next_due_at IS NOT NULL AND next_due_at <= ?
+      ORDER BY next_due_at ASC
+    `)
+    .all(courseId, now) as unknown as ItemStatRow[]
+}
+
+/** 全部课程的统计汇总（Unit 卡片角标用） */
+export function getAllCourseStats(): (CourseStatsTotals & { course_id: string })[] {
+  const db = getDb()
+  return db
+    .prepare(`
+      SELECT course_id,
+             COUNT(*) AS items,
+             COALESCE(SUM(seen), 0) AS seen,
+             COALESCE(SUM(correct_first), 0) AS firstCorrect,
+             COALESCE(SUM(wrong_total), 0) AS wrong,
+             COALESCE(SUM(hint_total), 0) AS hints,
+             MAX(last_at) AS lastAt,
+             0 AS attempts
+      FROM speller_item_stat
+      GROUP BY course_id
+    `)
+    .all() as unknown as (CourseStatsTotals & { course_id: string })[]
 }
