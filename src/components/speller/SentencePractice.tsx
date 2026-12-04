@@ -525,8 +525,6 @@ export default function SentencePractice({
   const [passed, setPassed] = useState(false)
 
   // ── 统计 ──
-  /** 课程总通过数（数据库维度，进度条按课程全部句子计算，而非本次随机会话） */
-  const [coursePassed, setCoursePassed] = useState(0)
   const [passedCount, setPassedCount] = useState(0)
   const [errorCount, setErrorCount] = useState(0)
   const [masteredCount, setMasteredCount] = useState(0)
@@ -593,7 +591,6 @@ export default function SentencePractice({
       if (cancelled) return
       const p = await getProgress(course.id).catch(() => null)
       if (cancelled) return
-      setCoursePassed(p?.passed ?? 0)
       // lastPos 为 -1 表示读取失败（未知）：从 0 开始练，但保存时跳过，避免覆盖数据库
       setRestoredPos(p?.lastPos ?? 0)
     })()
@@ -980,7 +977,6 @@ export default function SentencePractice({
       setSubmitted(true)
       setPassed(true)
       setPassedCount((c) => c + 1)
-      setCoursePassed((c) => c + 1)
       savePatch({ passed: 1 })
       // 撒花庆祝（canvas-confetti basic cannon）+ 撒花音效
       confetti({ particleCount: 100, spread: 70, ticks: 60, origin: confettiOrigin })
@@ -1258,7 +1254,9 @@ export default function SentencePractice({
 
   // 进度条按课程总句数计算（数据库已通过 / 全部句子），与句子列表一致
   const courseTotal = course?.sentences.length ?? session.length
-  const progressPct = courseTotal > 0 ? Math.round((coursePassed / courseTotal) * 100) : 0
+  // 进度条 = 当前在第几题（与左侧 #16 / 241 一致），而不是历史通过数
+  const progressPct =
+    courseTotal > 0 ? Math.round(((activeCourseIdx + 1) / courseTotal) * 100) : 0
 
   // 当前句的发音评分单词级结果（本次会话录音后才显示，避免默认亮出历史评分）
   const pronWords = hasRecorded ? pronHistory[target]?.words : undefined
