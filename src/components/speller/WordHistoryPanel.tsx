@@ -140,7 +140,8 @@ export default function WordHistoryPanel({
         <SheetHeader className="border-b border-border px-5 py-4">
           {/* 左边单词信息，右边正确率大数字：两栏垂直居中；pr 让出关闭按钮的位置 */}
           <div className="flex items-center justify-between gap-4 pr-7">
-            <div className="min-w-0">
+            {/* relative top-1：整体下移 4px，不影响布局高度（不撑大自身） */}
+            <div className="relative top-1 min-w-0">
               <SheetTitle className="text-3xl font-semibold leading-tight tracking-tight break-words text-violet-500">
                 {item}
               </SheetTitle>
@@ -180,30 +181,32 @@ export default function WordHistoryPanel({
             </div>
           ) : (
             <div className="flex flex-col gap-7">
-              {/* 正确率已移到顶部；这里只保留次数明细 */}
-              <div className="text-center text-xs text-muted-foreground/70">
-                {stat.seen} 次出题 · 一次写对 {stat.correct_first} 次
-                {stat.seen_hinted > 0 ? ` · 看过答案的 ${stat.seen_hinted} 次已剔除` : ""}
-              </div>
+              {/* 正确率已移到顶部；这里只保留次数明细（紧凑成一组，间距 12px） */}
+              <div className="flex flex-col gap-3">
+                <div className="text-center text-xs text-muted-foreground/70">
+                  {stat.seen} 次出题 · 一次写对 {stat.correct_first} 次
+                  {stat.seen_hinted > 0 ? ` · 看过答案的 ${stat.seen_hinted} 次已剔除` : ""}
+                </div>
 
-              <div className="grid grid-cols-3 gap-2 text-center">
-                <div>
-                  <div className="text-2xl font-semibold tabular-nums text-foreground">
-                    {stat.wrong_total}
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div>
+                    <div className="text-2xl font-semibold tabular-nums text-foreground">
+                      {stat.wrong_total}
+                    </div>
+                    <div className="mt-0.5 text-xs text-muted-foreground">累计拼错</div>
                   </div>
-                  <div className="mt-1 text-xs text-muted-foreground">累计拼错</div>
-                </div>
-                <div>
-                  <div className="text-2xl font-semibold tabular-nums text-foreground">
-                    {stat.hint_total}
+                  <div>
+                    <div className="text-2xl font-semibold tabular-nums text-foreground">
+                      {stat.hint_total}
+                    </div>
+                    <div className="mt-0.5 text-xs text-muted-foreground">看答案次数</div>
                   </div>
-                  <div className="mt-1 text-xs text-muted-foreground">看答案次数</div>
-                </div>
-                <div>
-                  <div className="text-2xl font-semibold tabular-nums text-foreground">
-                    {stat.streak}
+                  <div>
+                    <div className="text-2xl font-semibold tabular-nums text-foreground">
+                      {stat.streak}
+                    </div>
+                    <div className="mt-0.5 text-xs text-muted-foreground">连续写对</div>
                   </div>
-                  <div className="mt-1 text-xs text-muted-foreground">连续写对</div>
                 </div>
               </div>
 
