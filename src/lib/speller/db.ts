@@ -488,3 +488,38 @@ export function getAllCourseStats(now = Date.now()): (CourseStatsTotals & { cour
     `)
     .all(now) as unknown as (CourseStatsTotals & { course_id: string; due: number })[]
 }
+
+// ── 单词历史（单个词的答题流水，供练习页历史面板用）──
+
+export interface ItemAttemptRow {
+  round_id: string
+  attempt_no: number
+  correct: number
+  hinted: number
+  elapsed_ms: number | null
+  source: string
+  created_at: number
+}
+
+/** 读取某个词的最近答题流水（新→旧） */
+export function getItemAttempts(courseId: string, itemKey: string, limit = 200): ItemAttemptRow[] {
+  const db = getDb()
+  return db
+    .prepare(`
+      SELECT round_id, attempt_no, correct, hinted, elapsed_ms, source, created_at
+      FROM speller_attempt
+      WHERE course_id = ? AND item_key = ?
+      ORDER BY created_at DESC, id DESC
+      LIMIT ?
+    `)
+    .all(courseId, itemKey, Math.max(1, Math.floor(limit))) as unknown as ItemAttemptRow[]
+}
+
+/** 读取单个词的聚合统计（不存在返回 null） */
+export function getItemStat(courseId: string, itemKey: string): ItemStatRow | null {
+  const db = getDb()
+  const row = db
+    .prepare("SELECT * FROM speller_item_stat WHERE course_id = ? AND item_key = ?")
+    .get(courseId, itemKey)
+  return (row as unknown as ItemStatRow) ?? null
+}

@@ -29,3 +29,35 @@ export interface AttemptInput {
   /** 结果来源，见 AttemptSource */
   source: AttemptSource
 }
+
+/** 一次「出题」的聚合结果（同一轮内的多次提交合并成一条） */
+export interface ItemAppearance {
+  roundId: string
+  /** 这一次出题的结束时间（最后一次提交） */
+  at: number
+  /** 这一轮总共提交了几次（1 = 首答就对） */
+  submits: number
+  /** 最终是否写对 */
+  correct: boolean
+  /** 是否按过显示答案 */
+  hinted: boolean
+  /** 总用时（毫秒，最后一次提交的累计耗时） */
+  elapsedMs: number | null
+}
+
+/** 单个词的历史响应 */
+export interface ItemHistory {
+  course: string
+  item: string
+  stat: {
+    seen: number
+    correct_first: number
+    wrong_total: number
+    hint_total: number
+    streak: number
+    last_result: string | null
+    last_at: number | null
+    next_due_at: number | null
+  } | null
+  appearances: ItemAppearance[]
+}

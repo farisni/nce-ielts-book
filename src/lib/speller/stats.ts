@@ -1,6 +1,6 @@
 "use client"
 
-import type { AttemptInput } from "./attempt-types"
+import type { AttemptInput, ItemHistory } from "./attempt-types"
 
 /**
  * 听写埋点上报（客户端）
@@ -168,5 +168,40 @@ export async function getAllCourseStats(): Promise<Record<string, CourseSummary>
     return map
   } catch {
     return {}
+  }
+}
+
+// ── 单词历史（练习页面板用）──
+
+
+/** 单次会话内的历史缓存：同一个词重复打开面板不重复请求 */
+const itemHistoryCache = new Map<string, { at: number; data: ItemHistory }>()
+const ITEM_CACHE_TTL = 60 * 1000
+
+/**
+ * 读取某个词的历史练习记录。
+ * 先 flush 未上报队列，保证刚答的这一题也能看到。
+ */
+export async function getItemHistory(
+  courseId: string,
+  item: string,
+  limit = 20,
+): Promise<ItemHistory | null> {
+  flushAttempts()
+  const key = `${courseId}::${item}::${limit}`
+  const cached = itemHistoryCache.get(key)
+  if (cached && Date.now() - cached.at < ITEM_CACHE_TTL) return cached.data
+
+  try {
+    const res = await fetch(
+      `/api/speller/item-history?course=${encodeURIComponent(courseId)}&item=${encodeURIComponent(item)}&limit=${limit}`,
+      { cache: "no-store" },
+    )
+    if (!res.ok) return null
+    const data = (await res.json()) as ItemHistory
+    itemHistoryCache.set(key, { at: Date.now(), data })
+    return data
+  } catch {
+    return null
   }
 }

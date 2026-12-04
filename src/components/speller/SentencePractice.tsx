@@ -11,14 +11,20 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@/components/ui/sheet"
-import { LogOut, CheckCircle2, Eye, List, SkipBack, SkipForward, Play, Mic, Square, Pause } from "lucide-react"
+import { LogOut, CheckCircle2, Eye, List, SkipBack, SkipForward, Play, Mic, Square, Pause, ChartColumn } from "lucide-react"
 import { Kbd } from "@/components/ui/kbd"
 import confetti from "canvas-confetti"
 import WaveSurfer from "wavesurfer.js"
+import dynamic from "next/dynamic"
 import { shuffle, type SentenceEntry, type Course } from "@/lib/speller/courses"
 import { getProgress, updateProgress, getPronHistory, savePronScore, migratePositions } from "@/lib/speller/progress"
 import { recordAttempt } from "@/lib/speller/stats"
 import PronunciationPractice, { type EvalResult, type PronunciationPracticeHandle } from "@/components/speller/PronunciationPractice"
+
+// 单词历史面板：内含 recharts。动态加载，让练习页首屏 chunk 不含图表库
+const WordHistoryPanel = dynamic(() => import("@/components/speller/WordHistoryPanel"), {
+  ssr: false,
+})
 
 type Phase = "idle" | "playing" | "done"
 type CharStatus = "correct" | "wrong" | "pending" | "punct" | "space"
@@ -529,6 +535,8 @@ export default function SentencePractice({
   const [flashTick, setFlashTick] = useState(0)
   // 句子列表抽屉
   const [showSentences, setShowSentences] = useState(false)
+  // 当前词的历史面板（只在打开时动态加载图表）
+  const [showHistory, setShowHistory] = useState(false)
   // 发音评测历史：按句子文本保存每次录音评分（翻句/切回可见）
   const [pronHistory, setPronHistory] = useState<Record<string, EvalResult>>({})
   // 本次会话是否录过音（默认不显示历史评分角标，只有录音返回后才显示）
@@ -988,8 +996,10 @@ export default function SentencePractice({
   // ── 键盘监听 ──
   useEffect(() => {
     if (phase !== "playing" || !sentence) return
-
     const onKeyDown = (e: KeyboardEvent) => {
+      // 历史面板打开时暂停听写快捷键：避免在面板上打字却写进背后的输入框
+      // （Esc 关闭由 Sheet 自己处理）
+      if (showHistory) return
       // 本句已通过：停留撒花，仅响应 Enter 进入下一句
       if (passed) {
         if (e.key === "Enter") {
@@ -1035,6 +1045,12 @@ export default function SentencePractice({
         if (k === "k") {
           e.preventDefault()
           gotoNext()
+          return
+        }
+        // ⌘H 当前词的听写历史
+        if (k === "h") {
+          e.preventDefault()
+          setShowHistory(true)
           return
         }
         if (k === "j") {
@@ -1159,7 +1175,7 @@ export default function SentencePractice({
 
     window.addEventListener("keydown", onKeyDown)
     return () => window.removeEventListener("keydown", onKeyDown)
-  }, [phase, sentence, activeIdx, wordInputs, words, submitted, revealed, replay, submit, showAnswer, markMastered, markNewWord, startDictation, gotoNext, gotoPrev, playType, pronRecording, toggleRecording])
+  }, [phase, sentence, activeIdx, wordInputs, words, submitted, revealed, replay, submit, showAnswer, markMastered, markNewWord, startDictation, gotoNext, gotoPrev, playType, pronRecording, toggleRecording, showHistory])
   // ── 渲染数据 ──
   const chars = useMemo(() => buildDisplay(target, wordInputs, activeIdx), [target, wordInputs, activeIdx])
   const fullyCorrect = submitted && !revealed && words.every((w, i) => (wordInputs[i] ?? "").toLowerCase() === w.toLowerCase())
@@ -1220,6 +1236,15 @@ export default function SentencePractice({
         </span>
         <Progress value={progressPct} className="h-1.5 flex-1" />
         <span className="text-sm tabular-nums text-muted-foreground">{formatTime(elapsed)}</span>
+        <Button
+          variant="ghost"
+          size="icon-xs"
+          onClick={() => setShowHistory(true)}
+          title="当前词的听写历史 (⌘H)"
+          aria-label="听写历史"
+        >
+          <ChartColumn className="size-3.5" />
+        </Button>
         <Button
           variant="ghost"
           size="sm"
@@ -1449,6 +1474,19 @@ export default function SentencePractice({
           </div>
         </SheetContent>
       </Sheet>
+
+      {/* 当前词的听写历史：顶栏图标 / ⌘H 打开，关闭时卸载（图表 chunk 只在需要时加载） */}
+      {showHistory && (
+        <WordHistoryPanel
+          open={showHistory}
+          onOpenChange={setShowHistory}
+          courseId={course?.id ?? ""}
+          item={target}
+          label={sentence?.cn}
+          phonetic={sentence?.phonetic}
+        />
+      )}
+
       <div className="flex min-h-0 w-full flex-1 flex-col gap-6">
         {/* 中文句子：与听力王一致——始终渲染固定行高占位（输入区不位移），
             音标/释义内容按「显示答案（右⌘/按钮）或答对 passed」显示；
