@@ -114,6 +114,7 @@ export interface CourseStatsResponse {
     firstCorrect: number
     wrong: number
     hints: number
+    seenHinted: number
     attempts: number
     lastAt: number | null
   }
@@ -125,7 +126,18 @@ export interface CourseStatsResponse {
     wrong: number
     hints: number
   }[]
-  items: unknown[]
+  items: {
+    item_key: string
+    item_label: string | null
+    seen: number
+    correct_first: number
+    wrong_total: number
+    hint_total: number
+    seen_hinted: number
+    streak: number
+    last_result: string | null
+    next_due_at: number | null
+  }[]
   due: string[]
 }
 
@@ -152,6 +164,7 @@ export interface CourseSummary {
   firstCorrect: number
   wrong: number
   hints: number
+  seenHinted: number
   lastAt: number | null
   due: number
 }

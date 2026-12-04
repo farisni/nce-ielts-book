@@ -54,10 +54,25 @@ export interface ItemHistory {
     correct_first: number
     wrong_total: number
     hint_total: number
+    seen_hinted: number
     streak: number
     last_result: string | null
     last_at: number | null
     next_due_at: number | null
   } | null
   appearances: ItemAppearance[]
+}
+
+/**
+ * 正确率：首答就对 ÷ 有效出题次数（剔除看过答案的那些出题）。
+ * 分母为 0 时返回 null（还没有可用于判断的表现）。
+ */
+export function accuracyOf(stat: {
+  correct_first: number
+  seen: number
+  seen_hinted?: number
+}): number | null {
+  const valid = Math.max(0, (stat.seen ?? 0) - (stat.seen_hinted ?? 0))
+  if (valid <= 0) return null
+  return Math.round((stat.correct_first / valid) * 100)
 }

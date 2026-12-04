@@ -17,7 +17,7 @@ import {
   type ChartConfig,
 } from "@/components/ui/chart"
 import { getItemHistory } from "@/lib/speller/stats"
-import type { ItemAppearance, ItemHistory } from "@/lib/speller/attempt-types"
+import { accuracyOf, type ItemAppearance, type ItemHistory } from "@/lib/speller/attempt-types"
 
 /**
  * 单词历史面板（练习页）
@@ -123,6 +123,13 @@ export default function WordHistoryPanel({
     elapsedMs: a.elapsedMs,
   }))
   const stat = data?.stat ?? null
+  const accuracy = stat
+    ? accuracyOf({
+        correct_first: stat.correct_first,
+        seen: stat.seen,
+        seen_hinted: stat.seen_hinted,
+      })
+    : null
   const recent = [...appearances].reverse().slice(0, 5)
 
   return (
@@ -148,29 +155,39 @@ export default function WordHistoryPanel({
             </div>
           ) : (
             <div className="flex flex-col gap-7">
-              {/* 四个汇总数字 */}
-              <div className="grid grid-cols-4 gap-2 text-center">
-                <div>
-                  <div className="text-2xl font-semibold tabular-nums text-foreground">{stat.seen}</div>
-                  <div className="mt-1 text-xs text-muted-foreground">出题</div>
-                </div>
-                <div>
-                  <div className="text-2xl font-semibold tabular-nums text-foreground">
-                    {stat.correct_first}
-                  </div>
-                  <div className="mt-1 text-xs text-muted-foreground">首答对</div>
-                </div>
+              {/* 正确率：一个数字最直观（看过答案的出题不计入分子分母） */}
+              <div className="rounded-lg border border-border/60 px-4 py-5 text-center">
+                <p className="text-xs text-muted-foreground">听写正确率</p>
+                <p className="mt-1 text-4xl font-semibold tabular-nums tracking-tight text-foreground">
+                  {accuracy ?? "—"}
+                  {accuracy !== null && (
+                    <span className="ml-0.5 text-xl font-normal text-muted-foreground">%</span>
+                  )}
+                </p>
+                <p className="mt-1.5 text-xs text-muted-foreground/70">
+                  {stat.seen} 次出题 · 一次写对 {stat.correct_first} 次
+                  {stat.seen_hinted > 0 ? ` · 看过答案的 ${stat.seen_hinted} 次已剔除` : ""}
+                </p>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-center">
                 <div>
                   <div className="text-2xl font-semibold tabular-nums text-foreground">
                     {stat.wrong_total}
                   </div>
-                  <div className="mt-1 text-xs text-muted-foreground">拼错</div>
+                  <div className="mt-1 text-xs text-muted-foreground">累计拼错</div>
                 </div>
                 <div>
                   <div className="text-2xl font-semibold tabular-nums text-foreground">
                     {stat.hint_total}
                   </div>
-                  <div className="mt-1 text-xs text-muted-foreground">看答案</div>
+                  <div className="mt-1 text-xs text-muted-foreground">看答案次数</div>
+                </div>
+                <div>
+                  <div className="text-2xl font-semibold tabular-nums text-foreground">
+                    {stat.streak}
+                  </div>
+                  <div className="mt-1 text-xs text-muted-foreground">连续写对</div>
                 </div>
               </div>
 

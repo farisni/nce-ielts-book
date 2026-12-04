@@ -18,7 +18,8 @@ import WaveSurfer from "wavesurfer.js"
 import dynamic from "next/dynamic"
 import { shuffle, type SentenceEntry, type Course } from "@/lib/speller/courses"
 import { getProgress, updateProgress, getPronHistory, savePronScore, migratePositions } from "@/lib/speller/progress"
-import { recordAttempt } from "@/lib/speller/stats"
+import { getCourseStats, recordAttempt } from "@/lib/speller/stats"
+import { accuracyOf } from "@/lib/speller/attempt-types"
 import PronunciationPractice, { type EvalResult, type PronunciationPracticeHandle } from "@/components/speller/PronunciationPractice"
 
 // 单词历史面板：内含 recharts。动态加载，让练习页首屏 chunk 不含图表库
@@ -537,6 +538,8 @@ export default function SentencePractice({
   const [showSentences, setShowSentences] = useState(false)
   // 当前词的历史面板（只在打开时动态加载图表）
   const [showHistory, setShowHistory] = useState(false)
+  // 句子列表每行的正确率（打开抽屉时按课程拉一次）
+  const [itemAccuracy, setItemAccuracy] = useState<Record<string, number | null>>({})
   // 发音评测历史：按句子文本保存每次录音评分（翻句/切回可见）
   const [pronHistory, setPronHistory] = useState<Record<string, EvalResult>>({})
   // 本次会话是否录过音（默认不显示历史评分角标，只有录音返回后才显示）
@@ -589,6 +592,29 @@ export default function SentencePractice({
     })()
     return () => { cancelled = true }
   }, [course?.id, course, restoreKey])
+  // 句子列表抽屉：一次拉本课程所有词的统计，给每行显示正确率（看过答案的出题已剔除）
+  const statsCourseId = course?.id
+  useEffect(() => {
+    if (!showSentences || !statsCourseId) return
+    let cancelled = false
+    getCourseStats(statsCourseId)
+      .then((res) => {
+        if (cancelled || !res) return
+        const map: Record<string, number | null> = {}
+        for (const item of res.items) {
+          map[item.item_key] = accuracyOf({
+            correct_first: item.correct_first,
+            seen: item.seen,
+            seen_hinted: item.seen_hinted,
+          })
+        }
+        setItemAccuracy(map)
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+  }, [showSentences, statsCourseId])
 
   /** 当前听写句在课程中的原始索引（句子列表高亮联动用） */
   const activeCourseIdx = sessionSrcIdx[index] ?? -1
@@ -1465,6 +1491,9 @@ export default function SentencePractice({
                     <span className="min-w-0 flex-1">
                       <span className="block text-xl font-medium text-foreground">{s.en}</span>
                       <span className="block text-lg text-muted-foreground">{s.cn}</span>
+                    </span>
+                    <span className="w-10 shrink-0 self-center text-right text-xs tabular-nums text-muted-foreground/70">
+                      {itemAccuracy[s.en] != null ? `${itemAccuracy[s.en]}%` : ""}
                     </span>
                   </button>
                 </li>

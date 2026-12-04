@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ChevronRight } from "lucide-react";
 import { ZHENJING_UNITS } from "@/lib/speller/zhenjing";
 import { getAllCourseStats, type CourseSummary } from "@/lib/speller/stats";
+import { accuracyOf } from "@/lib/speller/attempt-types";
 import { cn } from "@/lib/utils";
 
 /**
@@ -47,8 +48,14 @@ export default function ZhenjingPage() {
         {ZHENJING_UNITS.map((u) => {
           const stat = stats?.[`zhenjing-${u.slug}`];
           const practiced = stat?.items ?? null;
-          const accuracy =
-            stat && stat.seen > 0 ? Math.round((stat.firstCorrect / stat.seen) * 100) : null;
+          // 正确率：首答就对 ÷ 有效出题次数（看过答案的那些已剔除）
+          const accuracy = stat
+            ? accuracyOf({
+                correct_first: stat.firstCorrect,
+                seen: stat.seen,
+                seen_hinted: stat.seenHinted,
+              })
+            : null;
           const due = stat?.due ?? 0;
 
           return (
@@ -81,7 +88,7 @@ export default function ZhenjingPage() {
                 <span aria-hidden className="text-muted-foreground/30">
                   ·
                 </span>
-                <span>首答 {accuracy ?? "—"}%</span>
+                <span>正确率 {accuracy ?? "—"}%</span>
                 <span aria-hidden className="text-muted-foreground/30">
                   ·
                 </span>

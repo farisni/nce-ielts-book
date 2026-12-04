@@ -100,6 +100,11 @@ export function getDb(): DatabaseSync {
     CREATE INDEX IF NOT EXISTS idx_item_due
       ON speller_item_stat(course_id, next_due_at);
   `)
+  // 旧库迁移：补充 seen_hinted 列（看过答案的出题次数，用于把这类出题排除出正确率）
+  const itemCols = db.prepare("PRAGMA table_info(speller_item_stat)").all() as { name: string }[]
+  if (!itemCols.some((c) => c.name === "seen_hinted")) {
+    db.exec("ALTER TABLE speller_item_stat ADD COLUMN seen_hinted INTEGER NOT NULL DEFAULT 0")
+  }
   _db = db
   return db
 }
@@ -286,14 +291,20 @@ export function recordAttempts(rows: AttemptInput[]): number {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `)
   const selectStat = db.prepare(`
-    SELECT seen, correct_first, wrong_total, hint_total, streak
+    SELECT seen, correct_first, wrong_total, hint_total, streak, seen_hinted
     FROM speller_item_stat WHERE course_id = ? AND item_key = ?
+  `)
+  // 同一轮是否已经有过「看答案」的提交（用于同一次出题只统计一次）
+  const selectRoundHinted = db.prepare(`
+    SELECT 1 AS hit FROM speller_attempt
+    WHERE round_id = ? AND course_id = ? AND item_key = ? AND hinted = 1
+    LIMIT 1
   `)
   const upsertStat = db.prepare(`
     INSERT INTO speller_item_stat
       (course_id, item_key, item_label, seen, correct_first, wrong_total, hint_total,
-       streak, last_result, last_at, next_due_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       streak, last_result, last_at, next_due_at, seen_hinted)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(course_id, item_key) DO UPDATE SET
       item_label    = COALESCE(excluded.item_label, speller_item_stat.item_label),
       seen          = excluded.seen,
@@ -303,7 +314,8 @@ export function recordAttempts(rows: AttemptInput[]): number {
       streak        = excluded.streak,
       last_result   = excluded.last_result,
       last_at       = excluded.last_at,
-      next_due_at   = excluded.next_due_at
+      next_due_at   = excluded.next_due_at,
+      seen_hinted   = excluded.seen_hinted
   `)
 
   let saved = 0
@@ -311,6 +323,11 @@ export function recordAttempts(rows: AttemptInput[]): number {
   try {
     for (const row of rows) {
       const now = Date.now()
+      // 本轮是否「看过答案」（必须在插入当前行之前判断）
+      const newHintedAppearance =
+        row.hinted &&
+        (row.attemptNo <= 1 ||
+          !selectRoundHinted.get(row.roundId, row.courseId, row.itemKey))
       insertAttempt.run(
         row.roundId,
         row.courseId,
@@ -331,7 +348,14 @@ export function recordAttempts(rows: AttemptInput[]): number {
       if (row.source !== "submit") continue
 
       const prev = selectStat.get(row.courseId, row.itemKey) as
-        | { seen: number; correct_first: number; wrong_total: number; hint_total: number; streak: number }
+        | {
+            seen: number
+            correct_first: number
+            wrong_total: number
+            hint_total: number
+            streak: number
+            seen_hinted: number
+          }
         | undefined
       // 首答：本轮第一次提交就拼对，且没看过答案
       const firstTry = row.attemptNo === 1
@@ -357,6 +381,7 @@ export function recordAttempts(rows: AttemptInput[]): number {
         row.hinted ? "hinted" : row.correct ? "right" : "wrong",
         now,
         nextDueAt,
+        (prev?.seen_hinted ?? 0) + (newHintedAppearance ? 1 : 0),
       )
     }
     db.exec("COMMIT")
@@ -375,6 +400,8 @@ export interface ItemStatRow {
   correct_first: number
   wrong_total: number
   hint_total: number
+  /** 看过答案的出题次数（这类出题不计入正确率） */
+  seen_hinted: number
   streak: number
   last_result: string | null
   last_at: number | null
@@ -392,6 +419,8 @@ export interface CourseStatsTotals {
   wrong: number
   /** 提交前看答案次数 */
   hints: number
+  /** 看过答案的出题次数（从正确率分母里剔除） */
+  seenHinted: number
   /** 提交总数 */
   attempts: number
   lastAt: number | null
@@ -407,6 +436,7 @@ export function getCourseTotals(courseId: string): CourseStatsTotals {
              COALESCE(SUM(correct_first), 0) AS firstCorrect,
              COALESCE(SUM(wrong_total), 0) AS wrong,
              COALESCE(SUM(hint_total), 0) AS hints,
+             COALESCE(SUM(seen_hinted), 0) AS seenHinted,
              MAX(last_at) AS lastAt
       FROM speller_item_stat WHERE course_id = ?
     `)
@@ -480,6 +510,7 @@ export function getAllCourseStats(now = Date.now()): (CourseStatsTotals & { cour
              COALESCE(SUM(correct_first), 0) AS firstCorrect,
              COALESCE(SUM(wrong_total), 0) AS wrong,
              COALESCE(SUM(hint_total), 0) AS hints,
+             COALESCE(SUM(seen_hinted), 0) AS seenHinted,
              MAX(last_at) AS lastAt,
              0 AS attempts,
              COALESCE(SUM(CASE WHEN next_due_at IS NOT NULL AND next_due_at <= ? THEN 1 ELSE 0 END), 0) AS due
