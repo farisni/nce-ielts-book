@@ -1088,9 +1088,9 @@ export default function SentencePractice({
       // 历史面板打开时暂停听写快捷键：避免在面板上打字却写进背后的输入框
       // （Esc 关闭由 Sheet 自己处理）
       if (showHistory) return
-      // 本句已通过：停留撒花，由用户自己决定何时进入下一句（Enter / →）
+      // 本句已通过：停留撒花，由用户自己决定何时进入下一句（Space / Enter / →）
       if (passed) {
-        if (e.key === "Enter" || e.key === "ArrowRight") {
+        if (e.key === " " || e.key === "Enter" || e.key === "ArrowRight") {
           e.preventDefault()
           gotoNext()
         }
@@ -1966,7 +1966,7 @@ export default function SentencePractice({
             <span className="flex items-center gap-2 font-medium text-emerald-500">
               <CheckCircle2 className="size-5" /> 完美！
               <span className="ml-2 text-sm font-normal text-muted-foreground">
-                按 <Kbd>Enter</Kbd> 进入下一题
+                按 <Kbd>Space</Kbd> 进入下一题
               </span>
             </span>
           ) : (
