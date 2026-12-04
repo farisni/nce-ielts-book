@@ -27,6 +27,16 @@ Flat UI / Minimalist SaaS — 扁平无渐变，靠间距层级区分内容。
 - **样式**: Tailwind CSS + shadcn/ui
 - **端口**: 3006（强制 -p 3006，绝不碰 3000）
 
+## 依赖安装
+- 必须用 `npm ci --legacy-peer-deps`（lock 里 peer 依赖有冲突，裸 `npm install` 会 ERESOLVE 报错）
+- 项目里遗留了 `.pnpm-store`，但实际用的是 npm，不要混用 pnpm
+- 出现过 `node_modules` 被装残的情况（`jiti` 缺 `dist/`、`lightningcss-darwin-arm64` 缺 `.node` 二进制），表现为启动后 CSS 编译报 `Cannot find module '../dist/jiti.cjs'`。修法就是重装依赖 + `rm -rf .next`
+
+## 局域网访问（手机/其它设备调试）
+- Next 16 默认拦截跨源 dev 资源（chunk / HMR / 字体），所以用 `http://<局域网IP>:3006` 打开会白屏但导航栏正常、控制台报 `Blocked cross-origin request to Next.js dev resource`
+- 已在 `next.config.ts` 用 `allowedDevOrigins` 自动放行本机所有非回环 IPv4；需要额外域名时用 `ALLOWED_DEV_ORIGINS="a.com,b.com" npm run dev`
+- 若白屏：先看 chunk 是否 403 → `curl -o /dev/null -w "%{http_code}" -H "Origin: http://<IP>:3006" http://localhost:3006/_next/static/chunks/main-app.js`，200 才正常
+
 ## Turbopack 编译死循环处理
 - **现象**：`next-server` CPU 持续 300%+ 不回落，修改 `globals.css` 后触发
 - **原因**：`.next` 缓存损坏导致增量编译陷入循环
