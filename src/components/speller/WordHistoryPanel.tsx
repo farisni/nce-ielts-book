@@ -138,11 +138,34 @@ export default function WordHistoryPanel({
     <Sheet open={open} onOpenChange={onOpenChange} modal={false}>
       <SheetContent side="right" className="w-full max-w-md gap-0 p-0">
         <SheetHeader className="border-b border-border px-5 py-4">
-          <SheetTitle className="text-2xl font-medium tracking-tight">{item}</SheetTitle>
-          <SheetDescription className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-muted-foreground">
-            {phonetic && <span className="tabular-nums">/{phonetic.replace(/^\/|\/$/g, "")}/</span>}
-            {label && <span>{label}</span>}
-          </SheetDescription>
+          {/* 左边单词信息，右边正确率大数字（pr 让出关闭按钮的位置） */}
+          <div className="flex items-start justify-between gap-4 pr-7">
+            <div className="min-w-0">
+              <SheetTitle className="truncate text-2xl font-medium tracking-tight">
+                {item}
+              </SheetTitle>
+              <SheetDescription className="mt-1 flex flex-wrap items-baseline gap-x-3 gap-y-1 text-sm text-muted-foreground">
+                {phonetic && (
+                  <span className="tabular-nums">/{phonetic.replace(/^\/|\/$/g, "")}/</span>
+                )}
+                {label && <span>{label}</span>}
+              </SheetDescription>
+            </div>
+            {stat && (
+              <div className="shrink-0 text-right">
+                <p className="text-xs text-muted-foreground">正确率</p>
+                <p
+                  className={cn(
+                    "mt-1 text-5xl font-bold leading-none tabular-nums tracking-tight",
+                    accuracyTextClass(accuracy),
+                  )}
+                >
+                  {accuracy ?? "—"}
+                  {accuracy !== null && <span className="ml-1 text-2xl font-semibold">%</span>}
+                </p>
+              </div>
+            )}
+          </div>
         </SheetHeader>
 
         <div className="flex-1 overflow-y-auto px-5 py-6" data-chart="word-history">
@@ -157,24 +180,10 @@ export default function WordHistoryPanel({
             </div>
           ) : (
             <div className="flex flex-col gap-7">
-              {/* 正确率：一个数字最直观（看过答案的出题不计入分子分母） */}
-              <div className="rounded-lg border border-border/60 px-4 py-5 text-center">
-                <p className="text-xs text-muted-foreground">听写正确率</p>
-                <p
-                  className={cn(
-                    "mt-1 text-5xl font-bold leading-none tabular-nums tracking-tight",
-                    accuracyTextClass(accuracy),
-                  )}
-                >
-                  {accuracy ?? "—"}
-                  {accuracy !== null && (
-                    <span className="ml-1 text-2xl font-semibold">%</span>
-                  )}
-                </p>
-                <p className="mt-1.5 text-xs text-muted-foreground/70">
-                  {stat.seen} 次出题 · 一次写对 {stat.correct_first} 次
-                  {stat.seen_hinted > 0 ? ` · 看过答案的 ${stat.seen_hinted} 次已剔除` : ""}
-                </p>
+              {/* 正确率已移到顶部；这里只保留次数明细 */}
+              <div className="text-center text-xs text-muted-foreground/70">
+                {stat.seen} 次出题 · 一次写对 {stat.correct_first} 次
+                {stat.seen_hinted > 0 ? ` · 看过答案的 ${stat.seen_hinted} 次已剔除` : ""}
               </div>
 
               <div className="grid grid-cols-3 gap-2 text-center">
