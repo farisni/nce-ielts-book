@@ -1097,20 +1097,6 @@ export default function SentencePractice({
         return
       }
 
-      // 单独按下右 ⌘：直接切换显示/隐藏答案（按住不重复触发）
-      if (e.code === "MetaRight" && !e.repeat) {
-        e.preventDefault()
-        if (revealed) {
-          // 隐藏答案：恢复显示答案前的输入（不丢拼到一半的字符）
-          setRevealed(false)
-          setWordInputs(inputSnapshotRef.current ?? words.map(() => ""))
-          inputSnapshotRef.current = null
-        } else {
-          showAnswer()
-        }
-        return
-      }
-
       // Cmd / Command 组合快捷键（macOS）
       if (e.metaKey) {
         const k = e.key.toLowerCase()
@@ -1157,43 +1143,48 @@ export default function SentencePractice({
         return
       }
 
-      // Tab：播放发音（显示答案时按 → 隐藏答案，回到输入状态）
+      // Tab：显示/隐藏答案（原右 ⌘ 的快捷键）
       // Tab 默认是焦点切换，必须 preventDefault
       if (e.key === "Tab") {
         e.preventDefault()
-        // 互斥：录音中不播放发音
-        if (pronRecording) return
         if (revealed) {
           // 隐藏答案：恢复显示答案前的输入（不丢拼到一半的字符）
           setRevealed(false)
           setWordInputs(inputSnapshotRef.current ?? words.map(() => ""))
           inputSnapshotRef.current = null
         } else {
-          replay()
+          showAnswer()
         }
         return
       }
 
-      // 空格：跳到下一个单词；到末尾则循环回第一个单词（保留已输入内容）
+      // 空格：播放发音/原声（原来在 Tab 上）。
+      // 多词条目（短语/整句）仍保留「切到下一个单词」，否则句子没法输入。
       if (e.key === " ") {
         e.preventDefault()
-        if (submitted) setSubmitted(false)
-        // Shift+空格：反向回退激活单词，到开头则循环回最后一个单词
-        if (e.shiftKey) {
-          if (activeIdx - 1 >= 0) {
-            setActiveIdx((a) => a - 1)
+        if (words.length > 1) {
+          if (submitted) setSubmitted(false)
+          // Shift+空格：反向回退激活单词，到开头则循环回最后一个单词
+          if (e.shiftKey) {
+            if (activeIdx - 1 >= 0) {
+              setActiveIdx((a) => a - 1)
+            } else {
+              setActiveIdx(words.length - 1)
+              setRevealed(false)
+            }
+            return
+          }
+          if (activeIdx + 1 < words.length) {
+            setActiveIdx((a) => a + 1)
           } else {
-            setActiveIdx(words.length - 1)
+            setActiveIdx(0)
             setRevealed(false)
           }
           return
         }
-        if (activeIdx + 1 < words.length) {
-          setActiveIdx((a) => a + 1)
-        } else {
-          setActiveIdx(0)
-          setRevealed(false)
-        }
+        // 单词：空格重播发音
+        if (pronRecording) return
+        replay()
         return
       }
 
@@ -1476,7 +1467,7 @@ export default function SentencePractice({
         <button
           type="button"
           onClick={replay}
-          title={isPlaying ? "停止播放" : playVoice ? "播放原声 (Tab)" : "播放发音 (Tab)"}
+          title={isPlaying ? "停止播放" : playVoice ? "播放原声 (空格)" : "播放发音 (空格)"}
           aria-label={isPlaying ? "停止播放" : playVoice ? "播放原声" : "播放发音"}
           className="flex h-9 w-9 items-center justify-center rounded-full bg-primary text-primary-foreground transition-colors hover:bg-primary/90"
         >
@@ -1488,9 +1479,9 @@ export default function SentencePractice({
         </button>
         {nextBtn}
         <span className="mx-2 h-6 w-px bg-border" />
-        <Button variant="secondary" size="sm" onClick={showAnswer} title="显示答案 (右⌘)" aria-label="显示答案" className="gap-1.5">
+        <Button variant="secondary" size="sm" onClick={showAnswer} title="显示答案 (Tab)" aria-label="显示答案" className="gap-1.5">
           <Eye className="size-3.5" />
-          <Kbd>⌘</Kbd>
+          <Kbd>Tab</Kbd>
         </Button>
         <Button variant="secondary" size="sm" onClick={startDictation} title="听写 (⌘D)" aria-label="听写" className="gap-1.5">
           听写
