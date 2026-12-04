@@ -1333,12 +1333,18 @@ export default function SentencePractice({
         </Button>
         </div>
         {/* 当前词的听写正确率：首答就对 ÷ 有效出题次数（看答案的出题已剔除）
-            数值放大加粗，按 80 / 50 分档配色（良好 / 一般 / 偏弱） */}
-        <div className="mt-3.5 flex items-baseline gap-2 pl-0.5">
-          <span className="text-xs text-muted-foreground">正确率</span>
+            数值放大加粗，按 80 / 50 分档配色（良好 / 一般 / 偏弱）；点击打开历史面板 */}
+        <button
+          type="button"
+          onClick={() => setShowHistory(true)}
+          title="查看这个词的听写历史 (⌘H)"
+          aria-label={`听写正确率 ${currentAccuracy != null ? `${currentAccuracy}%` : "暂无数据"}，点击查看历史`}
+          className="group mt-3.5 flex cursor-pointer items-baseline gap-2 pl-0.5 text-left"
+        >
+          <span className="text-xs text-muted-foreground group-hover:text-foreground">正确率</span>
           <span
             className={cn(
-              "text-2xl font-bold leading-none tabular-nums",
+              "text-2xl font-bold leading-none tabular-nums underline-offset-4 group-hover:underline",
               accuracyTextClass(currentAccuracy),
             )}
           >
@@ -1350,7 +1356,7 @@ export default function SentencePractice({
               {currentStat.sh > 0 ? ` · 看答案 ${currentStat.sh} 次已剔除` : ""}
             </span>
           )}
-        </div>
+        </button>
       </div>
     ) : null
 
