@@ -18,7 +18,7 @@ import {
 } from "@/components/ui/chart"
 import { getItemHistory } from "@/lib/speller/stats"
 import { accuracyOf, type ItemAppearance, type ItemHistory } from "@/lib/speller/attempt-types"
-import { accuracyTextClass } from "@/lib/speller/accuracy"
+import { accuracyTextClass, validAppearances } from "@/lib/speller/accuracy"
 import { cn } from "@/lib/utils"
 
 /**
@@ -125,6 +125,7 @@ export default function WordHistoryPanel({
     elapsedMs: a.elapsedMs,
   }))
   const stat = data?.stat ?? null
+  const valid = stat ? validAppearances({ seen: stat.seen, seen_hinted: stat.seen_hinted }) : 0
   const accuracy = stat
     ? accuracyOf({
         correct_first: stat.correct_first,
@@ -158,8 +159,11 @@ export default function WordHistoryPanel({
                 <span
                   className={cn(
                     "text-5xl font-bold leading-none tabular-nums tracking-tight",
-                    accuracyTextClass(accuracy),
+                    accuracyTextClass(accuracy, valid),
                   )}
+                  title={
+                    `首答对 ${stat.correct_first} 次 ÷ 有效出题 ${valid} 次（共 ${stat.seen} 次出题${stat.seen_hinted > 0 ? `，剔除看答案 ${stat.seen_hinted} 次` : ""}）`
+                  }
                 >
                   {accuracy ?? "—"}
                   {accuracy !== null && <span className="ml-1 text-2xl font-semibold">%</span>}
@@ -185,7 +189,7 @@ export default function WordHistoryPanel({
               <div className="flex flex-col gap-3">
                 <div className="text-center text-xs text-muted-foreground/70">
                   {stat.seen} 次出题 · 一次写对 {stat.correct_first} 次
-                  {stat.seen_hinted > 0 ? ` · 看过答案的 ${stat.seen_hinted} 次已剔除` : ""}
+                  {stat.seen_hinted > 0 ? ` · 看答案 ${stat.seen_hinted}/${stat.seen}` : ""}
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 text-center">

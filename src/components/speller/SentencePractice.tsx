@@ -20,7 +20,7 @@ import { shuffle, type SentenceEntry, type Course } from "@/lib/speller/courses"
 import { getProgress, updateProgress, getPronHistory, savePronScore, migratePositions } from "@/lib/speller/progress"
 import { getCourseStats, recordAttempt } from "@/lib/speller/stats"
 import { accuracyOf } from "@/lib/speller/attempt-types"
-import { accuracyTextClass } from "@/lib/speller/accuracy"
+import { accuracyTextClass, validAppearances } from "@/lib/speller/accuracy"
 import { cn } from "@/lib/utils"
 import PronunciationPractice, { type EvalResult, type PronunciationPracticeHandle } from "@/components/speller/PronunciationPractice"
 
@@ -1275,6 +1275,9 @@ export default function SentencePractice({
 
   // 当前词的统计（进度条下方显示正确率用）
   const currentStat = target ? itemStats[target.trim()] : undefined
+  const currentValid = currentStat
+    ? validAppearances({ seen: currentStat.seen, seen_hinted: currentStat.sh })
+    : 0
   const currentAccuracy = currentStat
     ? accuracyOf({
         correct_first: currentStat.cf,
@@ -1343,15 +1346,20 @@ export default function SentencePractice({
           <span
             className={cn(
               "text-2xl font-bold leading-none tabular-nums underline-offset-4 group-hover:underline",
-              accuracyTextClass(currentAccuracy),
+              accuracyTextClass(currentAccuracy, currentValid),
             )}
+            title={
+              currentStat
+                ? `首答对 ${currentStat.cf} 次 ÷ 有效出题 ${currentValid} 次（共 ${currentStat.seen} 次出题，剔除看答案 ${currentStat.sh} 次）`
+                : "这个词还没有练过"
+            }
           >
             {currentAccuracy != null ? `${currentAccuracy}%` : "—"}
           </span>
           {currentStat && currentStat.seen > 0 && (
             <span className="text-xs tabular-nums text-muted-foreground/60">
               练过 {currentStat.seen} 次
-              {currentStat.sh > 0 ? ` · 看答案 ${currentStat.sh} 次已剔除` : ""}
+              {currentStat.sh > 0 ? ` · 看答案 ${currentStat.sh}/${currentStat.seen}` : ""}
             </span>
           )}
         </button>
@@ -1559,7 +1567,12 @@ export default function SentencePractice({
                     <span
                       className={cn(
                         "w-11 shrink-0 self-center text-right text-sm font-semibold tabular-nums",
-                        rowAcc != null ? accuracyTextClass(rowAcc) : "text-muted-foreground/40",
+                        rowAcc != null
+                          ? accuracyTextClass(
+                              rowAcc,
+                              validAppearances({ seen: st.seen, seen_hinted: st.sh }),
+                            )
+                          : "text-muted-foreground/40",
                       )}
                     >
                       {rowAcc != null ? `${rowAcc}%` : ""}

@@ -6,7 +6,7 @@ import { ChevronRight } from "lucide-react";
 import { ZHENJING_UNITS } from "@/lib/speller/zhenjing";
 import { getAllCourseStats, type CourseSummary } from "@/lib/speller/stats";
 import { accuracyOf } from "@/lib/speller/attempt-types";
-import { accuracyTextClass } from "@/lib/speller/accuracy";
+import { accuracyTextClass, validAppearances } from "@/lib/speller/accuracy";
 import { cn } from "@/lib/utils";
 
 /**
@@ -57,6 +57,9 @@ export default function ZhenjingPage() {
                 seen_hinted: stat.seenHinted,
               })
             : null;
+          const valid = stat
+            ? validAppearances({ seen: stat.seen, seen_hinted: stat.seenHinted })
+            : 0;
           const due = stat?.due ?? 0;
 
           return (
@@ -91,7 +94,7 @@ export default function ZhenjingPage() {
                 </span>
                 <span>
                   正确率{" "}
-                  <span className={cn("font-semibold", accuracyTextClass(accuracy))}>
+                  <span className={cn("font-semibold", accuracyTextClass(accuracy, valid))}>
                     {accuracy ?? "—"}%
                   </span>
                 </span>
