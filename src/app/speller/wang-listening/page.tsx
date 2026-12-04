@@ -14,18 +14,11 @@ import StatLine from "@/components/speller/StatLine";
  * - 每个 Test 一行听写摘要：已练 / 正确率 / 待复习
  */
 export default function WhaleListeningPage() {
-  // 展开的 chapter slug（默认展开上次记忆的，无记忆则第一个）
-  // 用惰性初始化读 localStorage，避免在 effect 里 setState 触发级联渲染
-  const [openChapter, setOpenChapter] = useState<string | null>(() => {
-    const fallback = WHALE_CHAPTERS[0]?.slug ?? null
-    if (typeof window === "undefined") return fallback
-    try {
-      const saved = window.localStorage.getItem("speller:wang-chapter")
-      return saved && WHALE_CHAPTERS.some((c) => c.slug === saved) ? saved : fallback
-    } catch {
-      return fallback
-    }
-  });
+  // 展开的 chapter slug：首屏固定第一个（保证 SSR 与首次客户端渲染一致，避免 hydration mismatch），
+  // 挂载后再异步读 localStorage 恢复上次展开的章节
+  const [openChapter, setOpenChapter] = useState<string | null>(
+    WHALE_CHAPTERS[0]?.slug ?? null,
+  );
   // 各 Test 的听写统计（正确率 / 待复习），course id = whale-${chapter}-${test}
   const [stats, setStats] = useState<Record<string, CourseSummary> | null>(null);
   const totalWords = WHALE_CHAPTERS.reduce(
@@ -114,7 +107,9 @@ export default function WhaleListeningPage() {
                               <p className="flex flex-wrap items-baseline gap-x-3">
                                 <span className="text-lg font-normal text-foreground">{t.name}</span>
                                 <span className="text-sm text-muted-foreground/70">
-                                  {t.wordCount} 个单词 · 难度 {t.difficulty}/5
+                                  <span className="font-medium text-foreground/75">{t.wordCount}</span>
+                                  {" 个单词 · 难度 "}
+                                  <span className="font-medium text-foreground/75">{t.difficulty}</span>/5
                                 </span>
                               </p>
                               <StatLine

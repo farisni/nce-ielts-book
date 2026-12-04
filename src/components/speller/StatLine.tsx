@@ -36,6 +36,13 @@ export default function StatLine({
     : 0
   const due = stat?.due ?? 0
 
+  // 没练过：只给一个「未开始」，不要用一串「—」把列表填满
+  if (loaded && (stat?.items ?? 0) === 0) {
+    return (
+      <span className={cn("text-xs text-muted-foreground/50", className)}>未开始</span>
+    )
+  }
+
   return (
     <span
       className={cn(
@@ -44,22 +51,28 @@ export default function StatLine({
       )}
     >
       <span>
-        已练 {practiced ?? "—"}/{total}
+        已练{" "}
+        <span className="font-medium text-foreground/75">
+          {practiced ?? "—"}/{total}
+        </span>
       </span>
       <span aria-hidden className="text-muted-foreground/30">
         ·
       </span>
       <span>
         正确率{" "}
-        <span className={cn("font-semibold", accuracyTextClass(accuracy, valid))}>
+        <span className={cn("font-semibold tabular-nums", accuracyTextClass(accuracy, valid))}>
           {accuracy ?? "—"}%
         </span>
       </span>
       <span aria-hidden className="text-muted-foreground/30">
         ·
       </span>
-      <span className={cn(due > 0 && "font-medium text-amber-600 dark:text-amber-400")}>
-        待复习 {loaded ? due : "—"}
+      <span className={cn(due > 0 && "text-amber-600 dark:text-amber-400")}>
+        待复习{" "}
+        <span className={cn("font-medium", due > 0 ? "" : "text-foreground/75")}>
+          {loaded ? due : "—"}
+        </span>
       </span>
     </span>
   )

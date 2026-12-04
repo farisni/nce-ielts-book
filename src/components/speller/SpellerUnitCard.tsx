@@ -51,7 +51,11 @@ export default function SpellerUnitCard({
               <span className="text-muted-foreground">{titleMuted}</span>
               {titleStrong && <span className="ml-2">{titleStrong}</span>}
             </h2>
-            <p className="mt-0.5 text-sm text-muted-foreground/70">{meta}</p>
+            <p className="mt-0.5 text-sm text-muted-foreground/70">
+              <span className="font-medium text-foreground/75">{total}</span>
+              {" 个单词 · "}
+              {meta.replace(/^\d+ 个单词 · /, "")}
+            </p>
           </div>
         </div>
         <ChevronRight className="size-5 shrink-0 text-muted-foreground/40 transition-transform group-hover:translate-x-1" />
