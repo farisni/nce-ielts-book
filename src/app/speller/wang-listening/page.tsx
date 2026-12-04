@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { WHALE_CHAPTERS } from "@/lib/speller/whale-king";
-import { getAllProgress } from "@/lib/speller/progress";
 import { getAllCourseStats, summarizeCourses, type CourseSummary } from "@/lib/speller/stats";
 import StatLine from "@/components/speller/StatLine";
 
@@ -12,13 +11,21 @@ import StatLine from "@/components/speller/StatLine";
  * Speller · 雅思王听力单词听写
  * 课程 → Chapter 选择页：Chapter 卡片手风琴展开显示 Test 列表，点击进入单词听写
  * - 记住上次展开的 Chapter（localStorage）
- * - 每个 Test 显示上次听写到的位置（第 N 个单词，存数据库）
+ * - 每个 Test 一行听写摘要：已练 / 正确率 / 待复习
  */
 export default function WhaleListeningPage() {
   // 展开的 chapter slug（默认展开上次记忆的，无记忆则第一个）
-  const [openChapter, setOpenChapter] = useState<string | null>(null);
-  // 各 Test 的上次听写位置：{ `${chapterSlug}/${testSlug}`: 单词序号（从 1 起） }
-  const [lastPos, setLastPos] = useState<Record<string, number>>({});
+  // 用惰性初始化读 localStorage，避免在 effect 里 setState 触发级联渲染
+  const [openChapter, setOpenChapter] = useState<string | null>(() => {
+    const fallback = WHALE_CHAPTERS[0]?.slug ?? null
+    if (typeof window === "undefined") return fallback
+    try {
+      const saved = window.localStorage.getItem("speller:wang-chapter")
+      return saved && WHALE_CHAPTERS.some((c) => c.slug === saved) ? saved : fallback
+    } catch {
+      return fallback
+    }
+  });
   // 各 Test 的听写统计（正确率 / 待复习），course id = whale-${chapter}-${test}
   const [stats, setStats] = useState<Record<string, CourseSummary> | null>(null);
   const totalWords = WHALE_CHAPTERS.reduce(
@@ -27,30 +34,6 @@ export default function WhaleListeningPage() {
   );
 
   useEffect(() => {
-    try {
-      const saved = window.localStorage.getItem("speller:wang-chapter");
-      if (saved && WHALE_CHAPTERS.some((c) => c.slug === saved)) {
-        setOpenChapter(saved);
-      } else {
-        setOpenChapter(WHALE_CHAPTERS[0]?.slug ?? null);
-      }
-    } catch {
-      setOpenChapter(WHALE_CHAPTERS[0]?.slug ?? null);
-    }
-    // 读取每个 Test 的上次位置（数据库；course id = whale-${chapter}-${test}）
-    getAllProgress()
-      .then((map) => {
-        const pos: Record<string, number> = {};
-        for (const ch of WHALE_CHAPTERS) {
-          for (const t of ch.tests) {
-            const last = map[`whale-${ch.slug}-${t.slug}`]?.lastPos ?? 0;
-            if (last > 0) pos[`${ch.slug}/${t.slug}`] = last + 1; // 0-based → 第 N 词
-          }
-        }
-        setLastPos(pos);
-      })
-      .catch(() => {});
-
     // 一次拉全部课程统计，Test 行与 Chapter 汇总都用它
     getAllCourseStats()
       .then((map) => setStats(map))
@@ -121,7 +104,6 @@ export default function WhaleListeningPage() {
                 <div className="border-t border-border">
                   <ul className="divide-y divide-border">
                     {ch.tests.map((t) => {
-                      const pos = lastPos[`${ch.slug}/${t.slug}`];
                       return (
                         <li key={t.slug}>
                           <Link
@@ -129,14 +111,11 @@ export default function WhaleListeningPage() {
                             className="group flex items-center justify-between gap-4 px-6 py-4 transition-colors hover:bg-muted/40"
                           >
                             <div>
-                              <p className="text-lg font-normal text-foreground">{t.name}</p>
-                              <p className="mt-0.5 text-sm text-muted-foreground/70">
-                                {t.wordCount} 个单词 · 难度 {t.difficulty}/5
-                                {pos !== undefined && (
-                                  <span className="ml-2 text-[#337ea9] dark:text-[#9cd8fc]">
-                                    上次听到第 {pos} 词
-                                  </span>
-                                )}
+                              <p className="flex flex-wrap items-baseline gap-x-3">
+                                <span className="text-lg font-normal text-foreground">{t.name}</span>
+                                <span className="text-sm text-muted-foreground/70">
+                                  {t.wordCount} 个单词 · 难度 {t.difficulty}/5
+                                </span>
                               </p>
                               <StatLine
                                 stat={stats?.[`whale-${ch.slug}-${t.slug}`]}
