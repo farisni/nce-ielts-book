@@ -357,8 +357,10 @@ export function recordAttempts(rows: AttemptInput[]): number {
             seen_hinted: number
           }
         | undefined
+      // 「出题次数」按出题算，不按提交算：一次出题里错几次改几次仍只算 1 次
+      const isNewAppearance = row.attemptNo === 1
       // 首答：本轮第一次提交就拼对，且没看过答案
-      const firstTry = row.attemptNo === 1
+      const firstTry = isNewAppearance
       const firstCorrect = firstTry && row.correct && !row.hinted
       const streak = firstCorrect ? (prev?.streak ?? 0) + 1 : 0
       // 复习间隔：掌握（连续首答对）出队；首答对 3 天后复查；错/看答案/纠正后才对 → 次日再来
@@ -373,7 +375,7 @@ export function recordAttempts(rows: AttemptInput[]): number {
         row.courseId,
         row.itemKey,
         row.itemLabel ?? null,
-        (prev?.seen ?? 0) + 1,
+        (prev?.seen ?? 0) + (isNewAppearance ? 1 : 0),
         (prev?.correct_first ?? 0) + (firstCorrect ? 1 : 0),
         (prev?.wrong_total ?? 0) + (row.correct ? 0 : 1),
         (prev?.hint_total ?? 0) + (row.hinted ? 1 : 0),

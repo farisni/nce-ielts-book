@@ -24,15 +24,16 @@ export function GET(request: NextRequest) {
   const limit = Number.isFinite(parsedLimit) ? Math.min(50, Math.max(1, Math.floor(parsedLimit))) : 20
 
   // 多取一些流水再聚合：一次出题最多可能错好几次
-  const rows = getItemAttempts(course, item, limit * 6)
+  const rows = getItemAttempts(course, item, limit * 8)
 
-  const byRound = new Map<string, ItemAppearance>()
-  // rows 是新→旧：每轮遇到的第一条就是「最后一次提交」，据此定最终结果与用时
-  for (const row of rows) {
+  // 按时间正序聚合：attempt_no 回到 1 就是新的一次出题
+  // （同一轮里 ⌘K 跳到别的词再跳回来，attempt_no 会从 1 重新开始）
+  const all: ItemAppearance[] = []
+  for (const row of [...rows].reverse()) {
     if (row.source !== "submit") continue // ⌘M/⌘N 自评不计入出题记录
-    const current = byRound.get(row.round_id)
-    if (!current) {
-      byRound.set(row.round_id, {
+    const isNewAppearance = row.attempt_no === 1 || all.length === 0
+    if (isNewAppearance) {
+      all.push({
         roundId: row.round_id,
         at: row.created_at,
         submits: 1,
@@ -42,13 +43,16 @@ export function GET(request: NextRequest) {
       })
       continue
     }
-    // 只累加次数与标记；correct / elapsed / at 保持最近一次的值
+    const current = all[all.length - 1]
     current.submits += 1
+    current.correct = row.correct === 1
     current.hinted = current.hinted || row.hinted === 1
+    current.elapsedMs = row.elapsed_ms ?? current.elapsedMs
+    current.at = row.created_at
   }
 
-  // 流水是新→旧，聚合后取最近 limit 次，再反转成时间正序（图表从左到右）
-  const appearances = Array.from(byRound.values()).slice(0, limit).reverse()
+  // 只返回最近 limit 次出题（时间正序，图表从左到右）
+  const appearances = all.slice(-limit)
 
   return NextResponse.json({
     course,
