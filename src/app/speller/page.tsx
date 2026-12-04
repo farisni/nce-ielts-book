@@ -5,6 +5,61 @@ import Link from "next/link";
 import { BookOpen, ChevronRight, Keyboard } from "lucide-react";
 import { COURSES } from "@/lib/speller/courses";
 import { getAllProgress, migrateLegacyProgress, type CourseProgress } from "@/lib/speller/progress";
+import { accuracyOf } from "@/lib/speller/attempt-types";
+import { accuracyTextClass, validAppearances } from "@/lib/speller/accuracy";
+import { getAllCourseStats, type CourseSummary } from "@/lib/speller/stats";
+import { cn } from "@/lib/utils";
+
+/**
+ * 词汇课程家族的听写摘要（王听力 / 807 / 真经共用）
+ * 把该前缀下所有课程的统计加起来：已练词数 · 正确率 · 待复习
+ */
+function VocabSummary({
+  stats,
+  prefix,
+}: {
+  stats: Record<string, CourseSummary> | null;
+  prefix: string;
+}) {
+  if (!stats) {
+    return (
+      <div className="mt-0.5 text-xs tabular-nums text-muted-foreground/50">
+        已练 — 词 · 正确率 —
+      </div>
+    );
+  }
+  let items = 0;
+  let seen = 0;
+  let correct = 0;
+  let seenHinted = 0;
+  let due = 0;
+  for (const [id, st] of Object.entries(stats)) {
+    if (!id.startsWith(prefix)) continue;
+    items += st.items;
+    seen += st.seen;
+    correct += st.firstCorrect;
+    seenHinted += st.seenHinted;
+    due += st.due;
+  }
+  const accuracy = accuracyOf({ correct_first: correct, seen, seen_hinted: seenHinted });
+  const valid = validAppearances({ seen, seen_hinted: seenHinted });
+  return (
+    <div className="mt-0.5 flex items-center gap-2 text-xs tabular-nums text-muted-foreground/70">
+      <span>已练 {items} 词</span>
+      <span aria-hidden className="text-muted-foreground/30">·</span>
+      <span>
+        正确率{" "}
+        <span className={cn("font-semibold", accuracyTextClass(accuracy, valid))}>
+          {accuracy ?? "—"}%
+        </span>
+      </span>
+      <span aria-hidden className="text-muted-foreground/30">·</span>
+      <span className={cn(due > 0 && "font-medium text-amber-600 dark:text-amber-400")}>
+        待复习 {due}
+      </span>
+    </div>
+  );
+}
 
 /**
  * Speller · 听写打字练习
@@ -12,6 +67,8 @@ import { getAllProgress, migrateLegacyProgress, type CourseProgress } from "@/li
  */
 export default function SpellerPage() {
   const [progress, setProgress] = useState<Record<string, CourseProgress>>({});
+  // 词汇课程的听写统计（一次请求，用于三张卡片下方的正确率摘要）
+  const [stats, setStats] = useState<Record<string, CourseSummary> | null>(null);
 
   // 读取所有课程进度（客户端），并迁移旧 localStorage 数据
   useEffect(() => {
@@ -21,6 +78,20 @@ export default function SpellerPage() {
       const map = await getAllProgress().catch(() => ({}));
       if (!cancelled) setProgress(map);
     })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    getAllCourseStats()
+      .then((map) => {
+        if (!cancelled) setStats(map);
+      })
+      .catch(() => {
+        if (!cancelled) setStats({});
+      });
     return () => {
       cancelled = true;
     };
@@ -113,6 +184,7 @@ export default function SpellerPage() {
                 <div>
                   <div className="text-sm font-semibold text-foreground">雅思王听力</div>
                   <div className="text-xs text-muted-foreground">特别名词 · 按 Chapter / Test 分组</div>
+                  <VocabSummary stats={stats} prefix="whale-" />
                 </div>
               </div>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground/40 transition-transform group-hover:translate-x-0.5" />
@@ -126,6 +198,7 @@ export default function SpellerPage() {
                 <div>
                   <div className="text-sm font-semibold text-foreground">807 雅思词汇</div>
                   <div className="text-xs text-muted-foreground">26 个场景 · 4340 词</div>
+                  <VocabSummary stats={stats} prefix="lexicon807-" />
                 </div>
               </div>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground/40 transition-transform group-hover:translate-x-0.5" />
@@ -139,6 +212,7 @@ export default function SpellerPage() {
                 <div>
                   <div className="text-sm font-semibold text-foreground">雅思词汇真经</div>
                   <div className="text-xs text-muted-foreground">22 个 Unit · 3674 词</div>
+                  <VocabSummary stats={stats} prefix="zhenjing-" />
                 </div>
               </div>
               <ChevronRight className="size-4 shrink-0 text-muted-foreground/40 transition-transform group-hover:translate-x-0.5" />
