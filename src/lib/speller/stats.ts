@@ -115,6 +115,7 @@ export interface CourseStatsResponse {
     wrong: number
     hints: number
     seenHinted: number
+    skipped: number
     attempts: number
     lastAt: number | null
   }
@@ -134,6 +135,7 @@ export interface CourseStatsResponse {
     wrong_total: number
     hint_total: number
     seen_hinted: number
+    skipped: number
     streak: number
     last_result: string | null
     next_due_at: number | null
@@ -165,6 +167,7 @@ export interface CourseSummary {
   wrong: number
   hints: number
   seenHinted: number
+  skipped: number
   lastAt: number | null
   due: number
 }

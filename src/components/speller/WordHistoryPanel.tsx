@@ -190,6 +190,7 @@ export default function WordHistoryPanel({
                 <div className="text-center text-xs text-muted-foreground/70">
                   {stat.seen} 次出题 · 一次写对 {stat.correct_first} 次
                   {stat.seen_hinted > 0 ? ` · 看答案 ${stat.seen_hinted}/${stat.seen}` : ""}
+                  {stat.skipped > 0 ? ` · 跳过 ${stat.skipped} 次` : ""}
                 </div>
 
                 <div className="grid grid-cols-3 gap-2 text-center">

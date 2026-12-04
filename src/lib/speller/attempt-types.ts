@@ -5,8 +5,14 @@
  * 避免把 node:sqlite 之类的服务端依赖带进浏览器 bundle。
  */
 
-/** 结果来源：submit = 正常提交；mastered / newword 是 ⌘M / ⌘N 自评 */
-export type AttemptSource = "submit" | "mastered" | "newword"
+/**
+ * 结果来源：
+ * - submit  正常提交（唯一参与正确率的来源）
+ * - mastered / newword  ⌘M / ⌘N 自评
+ * - skip    没提交就换词/退出（不算会，也不参与正确率）
+ * - leave   看过答案后没提交就换词（计一次出题 + 一次看答案）
+ */
+export type AttemptSource = "submit" | "mastered" | "newword" | "skip" | "leave"
 
 /** 一次答题的上报载荷 */
 export interface AttemptInput {
@@ -55,6 +61,8 @@ export interface ItemHistory {
     wrong_total: number
     hint_total: number
     seen_hinted: number
+    /** 没提交就离开的次数（自评也算），不参与正确率 */
+    skipped: number
     streak: number
     last_result: string | null
     last_at: number | null

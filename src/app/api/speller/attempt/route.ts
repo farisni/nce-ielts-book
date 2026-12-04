@@ -14,7 +14,7 @@ const MAX_BATCH = 200
 const MAX_COURSE_ID = 200
 const MAX_ITEM_KEY = 500
 const MAX_ITEM_LABEL = 500
-const SOURCES: AttemptSource[] = ["submit", "mastered", "newword"]
+const SOURCES: AttemptSource[] = ["submit", "mastered", "newword", "skip", "leave"]
 
 function toPositiveInt(value: unknown, fallback = 1): number {
   return typeof value === "number" && Number.isFinite(value) ? Math.max(1, Math.floor(value)) : fallback

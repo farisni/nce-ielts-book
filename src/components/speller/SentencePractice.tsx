@@ -540,10 +540,14 @@ export default function SentencePractice({
   const [showHistory, setShowHistory] = useState(false)
   // 课程级词统计：进入时拉一次，答题后本地增量更新（正确率显示用，无需每题请求）
   const [itemStats, setItemStats] = useState<
-    Record<string, { seen: number; cf: number; sh: number }>
+    Record<string, { seen: number; cf: number; sh: number; sk: number }>
   >({})
   // 本次出题是否已经因「看答案」被计过一次（同一轮只记一次）
   const appearanceHintedRef = useRef(false)
+  // 本次出题是否已经产生过记录（提交/自评/跳过），离开时避免重复补记
+  const hasRecordedRef = useRef(false)
+  // 本次出题是否打过字（纯翻词浏览不算跳过）
+  const typedRef = useRef(false)
   // 发音评测历史：按句子文本保存每次录音评分（翻句/切回可见）
   const [pronHistory, setPronHistory] = useState<Record<string, EvalResult>>({})
   // 本次会话是否录过音（默认不显示历史评分角标，只有录音返回后才显示）
@@ -577,7 +581,43 @@ export default function SentencePractice({
     itemStartRef.current = Date.now()
     lastSubmitAtRef.current = 0
     appearanceHintedRef.current = false
+    hasRecordedRef.current = false
+    typedRef.current = false
   }, [])
+
+  // course 对象每次 render 都是新引用：用 ref 持有最新值，避免 startGame 随计时器反复重建
+  const courseRef = useRef(course)
+  useEffect(() => {
+    courseRef.current = course
+  }, [course])
+
+  /** 上报一次答题：异步、静默，同步开销只有一个 push */
+  const logAttempt = useCallback(
+    (
+      entry: SentenceEntry | undefined,
+      payload: {
+        attemptNo: number
+        correct: boolean
+        hinted: boolean
+        source?: "submit" | "mastered" | "newword" | "skip" | "leave"
+      },
+    ) => {
+      const c = courseRef.current
+      if (!c || !entry) return
+      recordAttempt({
+        roundId: roundIdRef.current || "unknown",
+        courseId: c.id,
+        itemKey: entry.en.trim(),
+        itemLabel: entry.cn,
+        attemptNo: payload.attemptNo,
+        correct: payload.correct,
+        hinted: payload.hinted,
+        elapsedMs: itemStartRef.current ? Date.now() - itemStartRef.current : null,
+        source: payload.source ?? "submit",
+      })
+    },
+    [],
+  )
 
   // 加载课程进度（数据库已通过数 + 上次听写位置）
   useEffect(() => {
@@ -604,12 +644,13 @@ export default function SentencePractice({
     getCourseStats(statsCourseId)
       .then((res) => {
         if (cancelled || !res) return
-        const map: Record<string, { seen: number; cf: number; sh: number }> = {}
+        const map: Record<string, { seen: number; cf: number; sh: number; sk: number }> = {}
         for (const item of res.items) {
           map[item.item_key] = {
             seen: item.seen,
             cf: item.correct_first,
             sh: item.seen_hinted,
+            sk: item.skipped,
           }
         }
         setItemStats(map)
@@ -716,11 +757,43 @@ export default function SentencePractice({
     savePatch({ completed: 1 })
   }, [phase, course, savePatch])
 
+  /** 离开当前题时补记：没提交就换词/退出，避免「不会就跳过」完全隐身 */
+  const finalizeItem = useCallback(() => {
+    if (!sentence || hasRecordedRef.current) return
+    const hinted = hintedRef.current
+    // 纯浏览：没看答案、没打字、停留不到 2 秒 → 视为翻词，不算跳过
+    const dwellMs = itemStartRef.current ? Date.now() - itemStartRef.current : 0
+    if (!hinted && !typedRef.current && dwellMs < 2000) return
+    hasRecordedRef.current = true
+    // 看过答案 → leave（计一次出题 + 一次看答案）；没看答案 → skip（只计跳过）
+    logAttempt(sentence, {
+      attemptNo: 1,
+      correct: false,
+      hinted,
+      source: hinted ? "leave" : "skip",
+    })
+    const key = sentence.en.trim()
+    setItemStats((prev) => {
+      const cur = prev[key] ?? { seen: 0, cf: 0, sh: 0, sk: 0 }
+      return {
+        ...prev,
+        [key]: {
+          seen: cur.seen + (hinted ? 1 : 0),
+          cf: cur.cf,
+          sh: cur.sh + (hinted ? 1 : 0),
+          sk: cur.sk + 1,
+        },
+      }
+    })
+  }, [sentence, logAttempt])
+
+
   // ── 进入下一句 ──
   // 显示答案状态（revealed）切句后延续：开启后后续句子/单词都直接显示答案，
   // 再按一次「显示答案」才关闭（toggle 逻辑在 showAnswer 与 Tab/右⌘ 分支）。
   // 延续时新句输入直接填答案（显示答案本质 = 输入区填入答案）
   const gotoNext = useCallback(() => {
+    finalizeItem()
     const next = index + 1
     if (next >= session.length) {
       setPhase("done")
@@ -737,10 +810,11 @@ export default function SentencePractice({
     setActiveIdx(0)
     setSubmitted(false)
     setPassed(false)
-  }, [index, session, revealed])
+  }, [index, session, revealed, finalizeItem])
 
   // ── 回到上一句（无上句则忽略）──
   const gotoPrev = useCallback(() => {
+    finalizeItem()
     const prev = index - 1
     if (prev < 0) return
     const prevWords = getWords(session[prev].en)
@@ -750,7 +824,7 @@ export default function SentencePractice({
     setActiveIdx(0)
     setSubmitted(false)
     setPassed(false)
-  }, [index, session, revealed])
+  }, [index, session, revealed, finalizeItem])
 
   // ── 句子列表抽屉：点击某句 → 跳到该句听写 ──
   // 该句在本组 session 中 → 直接跳转；不在 → 把当前进度位置的句子替换为点击句
@@ -758,6 +832,7 @@ export default function SentencePractice({
     (courseIndex: number) => {
       const target = course?.sentences[courseIndex]
       if (!target) return
+      finalizeItem()
       const j = sessionSrcIdx.indexOf(courseIndex)
       if (j >= 0) {
         // 本组已有该句：跳转到对应位置
@@ -779,7 +854,7 @@ export default function SentencePractice({
       // 外部联动（视频页：SRT 定位该句原声）
       onJumpToSentence?.(courseIndex)
     },
-    [course, sessionSrcIdx, index, onJumpToSentence, beginItem],
+    [course, sessionSrcIdx, index, onJumpToSentence, beginItem, finalizeItem],
   )
 
   // 提交通过后稍作停留（撒花动画），自动进入下一句
@@ -790,35 +865,6 @@ export default function SentencePractice({
   }, [passed, phase, gotoNext])
 
   // ── 动作 ──
-  // course 对象每次 render 都是新引用：用 ref 持有最新值，避免 startGame 随计时器反复重建
-  const courseRef = useRef(course)
-  useEffect(() => {
-    courseRef.current = course
-  }, [course])
-
-  /** 上报一次答题：异步、静默，同步开销只有一个 push */
-  const logAttempt = useCallback(
-    (
-      entry: SentenceEntry | undefined,
-      payload: { attemptNo: number; correct: boolean; hinted: boolean; source?: "submit" | "mastered" | "newword" },
-    ) => {
-      const c = courseRef.current
-      if (!c || !entry) return
-      recordAttempt({
-        roundId: roundIdRef.current || "unknown",
-        courseId: c.id,
-        itemKey: entry.en.trim(),
-        itemLabel: entry.cn,
-        attemptNo: payload.attemptNo,
-        correct: payload.correct,
-        hinted: payload.hinted,
-        elapsedMs: itemStartRef.current ? Date.now() - itemStartRef.current : null,
-        source: payload.source ?? "submit",
-      })
-    },
-    [],
-  )
-
   // 换题即重置本轮该题的计数（gotoNext/gotoPrev/startGame 都走 index 变化）
   useEffect(() => {
     beginItem()
@@ -928,8 +974,6 @@ export default function SentencePractice({
     setSubmitted(false)
     setRevealed(false)
     setPassed(false)
-    // 同一题重新听写：本次作答轮次从 0 开始（埋点计数归零）
-    beginItem()
     // 重置录音标记 + 清除当前句评分，让输入区立即回到空白听写状态（评分角标/着色消失）
     setHasRecorded(false)
     setPronHistory((prev) => {
@@ -941,7 +985,7 @@ export default function SentencePractice({
     setDictationTick((t) => t + 1)
     if (playVoice) playVoice()
     else if (sentence) speak(sentence.en)
-  }, [target, sentence, playVoice, speak, beginItem])
+  }, [target, sentence, playVoice, speak])
 
   const submit = useCallback(() => {
     if (!sentence || submitted || revealed) return
@@ -957,18 +1001,20 @@ export default function SentencePractice({
     logAttempt(sentence, { attemptNo, correct, hinted: hintedRef.current })
 
     // 本地增量更新这个词的统计：正确率立刻反映本次结果（规则与服务端一致）
+    hasRecordedRef.current = true
     const itemKey = sentence.en.trim()
     const hintedNow = hintedRef.current
     const newHintedAppearance = hintedNow && !appearanceHintedRef.current
     if (newHintedAppearance) appearanceHintedRef.current = true
     setItemStats((prev) => {
-      const cur = prev[itemKey] ?? { seen: 0, cf: 0, sh: 0 }
+      const cur = prev[itemKey] ?? { seen: 0, cf: 0, sh: 0, sk: 0 }
       return {
         ...prev,
         [itemKey]: {
           seen: cur.seen + 1,
           cf: cur.cf + (attemptNo === 1 && correct && !hintedNow ? 1 : 0),
           sh: cur.sh + (newHintedAppearance ? 1 : 0),
+          sk: cur.sk,
         },
       }
     })
@@ -1012,6 +1058,7 @@ export default function SentencePractice({
 
   const markMastered = useCallback(() => {
     if (!sentence || passed) return
+    hasRecordedRef.current = true
     // 埋点：⌘M 自评只留事件记录，不进正确率（source 区分）
     logAttempt(sentence, {
       attemptNo: attemptNoRef.current + 1,
@@ -1027,6 +1074,7 @@ export default function SentencePractice({
 
   const markNewWord = useCallback(() => {
     if (!sentence || passed) return
+    hasRecordedRef.current = true
     // 埋点：⌘N 生词标记，同样不计入正确率
     logAttempt(sentence, {
       attemptNo: attemptNoRef.current + 1,
@@ -1172,6 +1220,7 @@ export default function SentencePractice({
       // 当前词删空后继续按 → 自动跳到上一个单词继续删除（跨单词回溯）
       if (e.key === "Backspace" || e.key === "Delete") {
         e.preventDefault()
+        typedRef.current = true
         setSubmitted(false)
         const next = [...wordInputs]
         let target = activeIdx
@@ -1210,6 +1259,7 @@ export default function SentencePractice({
       // 撇号用于 name's 等整体单词；显示答案状态下禁止输入，避免误打
       if (/^[a-zA-Z'’]$/.test(e.key) && !revealed) {
         e.preventDefault()
+        typedRef.current = true
         playType()
         if (submitted) setSubmitted(false)
         setWordInputs((prev) => {
@@ -1323,6 +1373,7 @@ export default function SentencePractice({
           variant="ghost"
           size="icon-xs"
           onClick={() => {
+            finalizeItem()
             stop()
             if (onExit) onExit()
             else setPhase("idle")
@@ -1360,6 +1411,7 @@ export default function SentencePractice({
             <span className="text-xs tabular-nums text-muted-foreground/60">
               练过 {currentStat.seen} 次
               {currentStat.sh > 0 ? ` · 看答案 ${currentStat.sh}/${currentStat.seen}` : ""}
+              {currentStat.sk > 0 ? ` · 跳过 ${currentStat.sk}` : ""}
             </span>
           )}
         </button>
