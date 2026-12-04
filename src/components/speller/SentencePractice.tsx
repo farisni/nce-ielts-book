@@ -538,8 +538,12 @@ export default function SentencePractice({
   const [showSentences, setShowSentences] = useState(false)
   // 当前词的历史面板（只在打开时动态加载图表）
   const [showHistory, setShowHistory] = useState(false)
-  // 句子列表每行的正确率（打开抽屉时按课程拉一次）
-  const [itemAccuracy, setItemAccuracy] = useState<Record<string, number | null>>({})
+  // 课程级词统计：进入时拉一次，答题后本地增量更新（正确率显示用，无需每题请求）
+  const [itemStats, setItemStats] = useState<
+    Record<string, { seen: number; cf: number; sh: number }>
+  >({})
+  // 本次出题是否已经因「看答案」被计过一次（同一轮只记一次）
+  const appearanceHintedRef = useRef(false)
   // 发音评测历史：按句子文本保存每次录音评分（翻句/切回可见）
   const [pronHistory, setPronHistory] = useState<Record<string, EvalResult>>({})
   // 本次会话是否录过音（默认不显示历史评分角标，只有录音返回后才显示）
@@ -572,6 +576,7 @@ export default function SentencePractice({
     hintedRef.current = false
     itemStartRef.current = Date.now()
     lastSubmitAtRef.current = 0
+    appearanceHintedRef.current = false
   }, [])
 
   // 加载课程进度（数据库已通过数 + 上次听写位置）
@@ -592,29 +597,29 @@ export default function SentencePractice({
     })()
     return () => { cancelled = true }
   }, [course?.id, course, restoreKey])
-  // 句子列表抽屉：一次拉本课程所有词的统计，给每行显示正确率（看过答案的出题已剔除）
+  // 课程统计：进入课程时拉一次（进度条下的正确率、句子列表每行的正确率都用它）
   const statsCourseId = course?.id
   useEffect(() => {
-    if (!showSentences || !statsCourseId) return
+    if (!statsCourseId) return
     let cancelled = false
     getCourseStats(statsCourseId)
       .then((res) => {
         if (cancelled || !res) return
-        const map: Record<string, number | null> = {}
+        const map: Record<string, { seen: number; cf: number; sh: number }> = {}
         for (const item of res.items) {
-          map[item.item_key] = accuracyOf({
-            correct_first: item.correct_first,
+          map[item.item_key] = {
             seen: item.seen,
-            seen_hinted: item.seen_hinted,
-          })
+            cf: item.correct_first,
+            sh: item.seen_hinted,
+          }
         }
-        setItemAccuracy(map)
+        setItemStats(map)
       })
       .catch(() => {})
     return () => {
       cancelled = true
     }
-  }, [showSentences, statsCourseId])
+  }, [statsCourseId])
 
   /** 当前听写句在课程中的原始索引（句子列表高亮联动用） */
   const activeCourseIdx = sessionSrcIdx[index] ?? -1
@@ -951,6 +956,24 @@ export default function SentencePractice({
     const attemptNo = attemptNoRef.current + 1
     attemptNoRef.current = attemptNo
     logAttempt(sentence, { attemptNo, correct, hinted: hintedRef.current })
+
+    // 本地增量更新这个词的统计：正确率立刻反映本次结果（规则与服务端一致）
+    const itemKey = sentence.en.trim()
+    const hintedNow = hintedRef.current
+    const newHintedAppearance = hintedNow && !appearanceHintedRef.current
+    if (newHintedAppearance) appearanceHintedRef.current = true
+    setItemStats((prev) => {
+      const cur = prev[itemKey] ?? { seen: 0, cf: 0, sh: 0 }
+      return {
+        ...prev,
+        [itemKey]: {
+          seen: cur.seen + 1,
+          cf: cur.cf + (attemptNo === 1 && correct && !hintedNow ? 1 : 0),
+          sh: cur.sh + (newHintedAppearance ? 1 : 0),
+        },
+      }
+    })
+
     if (correct) {
       setSubmitted(true)
       setPassed(true)
@@ -1250,10 +1273,21 @@ export default function SentencePractice({
     return m
   }, [charGroups])
 
+  // 当前词的统计（进度条下方显示正确率用）
+  const currentStat = target ? itemStats[target.trim()] : undefined
+  const currentAccuracy = currentStat
+    ? accuracyOf({
+        correct_first: currentStat.cf,
+        seen: currentStat.seen,
+        seen_hinted: currentStat.sh,
+      })
+    : null
+
   // ── 进度条（渲染到页面顶部固定槽位 #progress-slot，不随内容居中）──
   const progressBar =
     phase === "playing" ? (
-      <div className="mx-auto flex w-full max-w-5xl items-center gap-3 px-6 py-2.5">
+      <div className="mx-auto w-full max-w-5xl px-6 py-2.5">
+        <div className="flex items-center gap-3">
         <span
           className="text-sm tabular-nums text-muted-foreground"
           title={`第 ${activeCourseIdx + 1} ${unitLabel} / 共 ${courseTotal}`}
@@ -1295,6 +1329,19 @@ export default function SentencePractice({
         >
           <LogOut className="size-3.5" />
         </Button>
+        </div>
+        {/* 当前词的听写正确率：首答就对 ÷ 有效出题次数（看答案的出题已剔除） */}
+        <div className="mt-1 flex items-center gap-2 pl-0.5 text-xs tabular-nums text-muted-foreground/70">
+          <span>
+            正确率 {currentAccuracy != null ? `${currentAccuracy}%` : "—"}
+          </span>
+          {currentStat && currentStat.seen > 0 && (
+            <span className="text-muted-foreground/40">
+              · 练过 {currentStat.seen} 次
+              {currentStat.sh > 0 ? ` · 看答案 ${currentStat.sh} 次已剔除` : ""}
+            </span>
+          )}
+        </div>
       </div>
     ) : null
 
@@ -1471,6 +1518,10 @@ export default function SentencePractice({
             <ol className="space-y-2">
               {(course?.sentences ?? []).map((s, i) => {
                 const isActive = i === activeCourseIdx
+                const st = itemStats[s.en.trim()]
+                const rowAcc = st
+                  ? accuracyOf({ correct_first: st.cf, seen: st.seen, seen_hinted: st.sh })
+                  : null
                 return (
                 <li key={i} ref={isActive ? activeItemRef : null}>
                   <button
@@ -1493,7 +1544,7 @@ export default function SentencePractice({
                       <span className="block text-lg text-muted-foreground">{s.cn}</span>
                     </span>
                     <span className="w-10 shrink-0 self-center text-right text-xs tabular-nums text-muted-foreground/70">
-                      {itemAccuracy[s.en] != null ? `${itemAccuracy[s.en]}%` : ""}
+                      {rowAcc != null ? `${rowAcc}%` : ""}
                     </span>
                   </button>
                 </li>
