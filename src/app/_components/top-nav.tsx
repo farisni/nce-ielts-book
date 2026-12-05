@@ -313,6 +313,15 @@ const pageSearchItems: PageSearchItem[] = [
     keywords: toKeywords("demo macos sidebar 侧边栏 animation motion"),
   },
   {
+    id: "demo-bookshelf",
+    label: "Demo · Bookshelf",
+    description: "3D 书架：点击书脊抽出并翻开",
+    href: "/demo/bookshelf",
+    group: "Demo",
+    icon: <BookOpenIcon className="text-muted-foreground" />,
+    keywords: toKeywords("demo bookshelf 书架 book 3d beui"),
+  },
+  {
     id: "demo-scroll-table",
     label: "Demo · Scroll Table",
     description: "ScrollArea with bidirectional overflow",
